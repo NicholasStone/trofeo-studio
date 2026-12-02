@@ -62,8 +62,9 @@ Closing the native window keeps the engine running in the background; the browse
 
 ### Platform Verification Status
 
-- **macOS**: The Studio native host has been built and verified on macOS.
-- **Windows / Linux**: Driver code paths exist in the repository, but Studio and hardware functionality have **not been verified on physical Windows or Linux machines** in this release cycle.
+- **macOS**: The native Studio host has been built locally; core compilation and offline tests pass in CI.
+- **Linux**: Core compilation and offline tests pass in CI; Studio and USB hardware functionality have not been verified on a physical Linux machine.
+- **Windows**: Driver paths are retained, but the current Studio build is blocked by a WinRT cover-reader interface conversion error (E0308) at `src/studio/now_playing/windows.rs:101`. Hardware testing remains pending.
 
 ## Sensors, Media, Weather & Lyrics Details
 

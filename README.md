@@ -62,8 +62,9 @@
 
 ### 平台验证状态
 
-- **macOS**：Studio 原生宿主已在 macOS 上完成构建验证。
-- **Windows / Linux**：代码仓库中包含对应的驱动路径，但 Studio 与硬件功能**未在本轮进行实机验证**。
+- **macOS**：Studio 原生宿主已完成本机构建验证，核心CI编译与离线测试通过。
+- **Linux**：核心CI编译与离线测试通过；Studio与USB硬件功能尚未实机验证。
+- **Windows**：保留驱动路径，当前Studio编译被`src/studio/now_playing/windows.rs:101`的WinRT封面读取接口类型转换错误（E0308）阻塞；尚未实机验证。
 
 ## 传感器、媒体、天气与歌词说明
 
