@@ -516,14 +516,16 @@ mod imp {
     ///
     /// Hanya baris level-link (`Network` = `<Link#N>`) yang diambil. Baris
     /// per-IP di bawah interface yang sama (mis. `en0` punya baris untuk
-    /// 192.168.1.x DAN untuk 2404:c0:ba0::) mengulang counter yang sama; kalau
+    /// 198.51.100.x DAN untuk 2001:db8::) mengulang counter yang sama; kalau
     /// keduanya ikut dihitung, traffic jadi dobel.
     fn read_network_rows() -> Vec<(String, u64, u64)> {
         let Ok(out) = Command::new("netstat").args(["-ib"]).output() else {
             return Vec::new();
         };
-        let text = String::from_utf8_lossy(&out.stdout);
+        parse_network_rows(&String::from_utf8_lossy(&out.stdout))
+    }
 
+    fn parse_network_rows(text: &str) -> Vec<(String, u64, u64)> {
         let mut rows = Vec::new();
         // Baris pertama adalah header ("Name  Mtu  Network  Address  Ipkts ...").
         for line in text.lines().skip(1) {
@@ -654,6 +656,7 @@ mod imp {
         /// interface virtual dibuang. Cek di mesin ini: `en0` (Ethernet fisik)
         /// harus lolos, `utun*` (VPN) dan `lo0` tidak.
         #[test]
+        #[ignore = "Requires an active physical network interface and netstat access"]
         fn network_rows_excludes_virtual_interfaces() {
             let rows = read_network_rows();
             let names: Vec<&str> = rows.iter().map(|(n, _, _)| n.as_str()).collect();
@@ -676,7 +679,16 @@ mod imp {
         /// terhitung, `en0` akan muncul 3x dan traffic jadi dobel.
         #[test]
         fn network_rows_are_link_level_only() {
-            let rows = read_network_rows();
+            let rows = parse_network_rows(concat!(
+                "Name Mtu Network Address Ipkts Ierrs Ibytes Opkts Oerrs Obytes Coll\n",
+                "en0 1500 <Link#1> aa:bb 1 0 123 2 0 456 0\n",
+                "en0 1500 198.51.100 aa:bb 1 0 123 2 0 456 0\n",
+                "utun0 1500 <Link#2> aa:bb 1 0 999 2 0 999 0\n",
+                "lo0 16384 <Link#3> aa:bb 1 0 999 2 0 999 0\n",
+                "en1* 1500 <Link#4> aa:bb 1 0 999 2 0 999 0\n",
+                "XHC0 0 <Link#5> aa:bb 1 0 999 2 0 999 0\n",
+            ));
+            assert_eq!(rows, vec![("en0".to_string(), 123, 456)]);
             let mut seen = std::collections::HashSet::new();
             for (name, _, _) in &rows {
                 assert!(seen.insert(name.clone()), "interface duplikat: {name}");
@@ -686,6 +698,7 @@ mod imp {
         /// Disk fisik harus terdeteksi dan counter-nya bukan nol. Kalau 0, berarti
         /// tidak ada yang ter-sum (mis. filter `physical` tidak pernah true).
         #[test]
+        #[ignore = "Requires physical disk counters exposed by IORegistry"]
         fn disk_totals_are_nonzero() {
             let (read, write) = read_disk_totals();
             assert!(read > 0, "total disk read 0 — counter tidak terbaca");

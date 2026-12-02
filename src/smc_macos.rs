@@ -282,6 +282,26 @@ fn f16_to_f64(bits: u16) -> f64 {
     }
 }
 
+/// Modern sensor values: Apple Silicon flt is little-endian; Intel fan fpe2 is fixed-point.
+pub fn read_sensor(key: &str) -> Option<f64> {
+    let (kind, bytes)=smc_read_key(key)?;
+    match data_type_name(kind).as_str() {
+        "flt" => {
+            #[cfg(target_arch="aarch64")] let value=f32::from_le_bytes(bytes[..4].try_into().unwrap());
+            #[cfg(not(target_arch="aarch64"))] let value=f32::from_be_bytes(bytes[..4].try_into().unwrap());
+            Some(value as f64)
+        },
+        "fpe2" => Some(u16::from_be_bytes([bytes[0],bytes[1]]) as f64/4.),
+        _ => decode(kind,&bytes),
+    }
+}
+
+/// Read-only fan tachometer. Zero RPM is a valid stopped-fan reading.
+pub fn fan_rpm(index: u8) -> Option<f64> {
+    let rpm=read_sensor(&format!("F{index}Ac"))?;
+    (rpm.is_finite() && (0.0..=20000.0).contains(&rpm)).then_some(rpm)
+}
+
 /// Suhu CPU dalam °C, atau `None` kalau tidak ada sensor yang terbaca.
 pub fn cpu_temp_c() -> Option<f32> {
     let (lo, hi) = TEMP_PLAUSIBLE_RANGE;

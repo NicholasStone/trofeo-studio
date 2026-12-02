@@ -1,13 +1,18 @@
 [package]
 name = "trofeo_lcd"
-version = "0.1.0"
+version = "0.14.0"
 edition = "2021"
 description = "Program sederhana untuk mengirim framebuffer ke Thermalright Trofeo Vision 9.16 LCD (protokol LY, USB 0416:5408), berdasarkan reverse-engineering dari thermalright-trcc-linux"
 license = "GPL-3.0-or-later"
 
+[features]
+default = []
+studio = ["dep:sha2", "dep:wgpu", "dep:pollster", "dep:axum", "dep:mlua", "dep:serde", "dep:toml", "dep:toml_edit", "dep:image", "dep:base64", "dep:zip", "dep:fs2", "dep:rand", "dep:futures-util", "dep:include_dir", "dep:zstd", "dep:roxmltree", "dep:chrono-tz", "tokio/rt-multi-thread", "tokio/sync", "tokio/signal", "tokio/macros"]
+
 [dependencies]
 anyhow = "1.0"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+chrono-tz = { version = "0.10.4", features = ["serde"], optional = true }
 # Kompresi deflate/zlib (backend murni Rust miniz_oxide — tidak butuh
 # toolchain C) untuk file tangkapan layar PNG di src/png_save.rs.
 flate2 = "1"
@@ -24,11 +29,26 @@ hidapi = "2"
 rusb = { version = "0.9", features = ["vendored"] }
 rustfft = "6.4.1"
 serde_json = "1"
+sha2 = { version = "0.10", optional = true }
 tiny-skia = "0.11"
 fontdue = "0.9"
 sysinfo = { version = "0.30", default-features = false }
 thiserror = "1.0"
 tokio = { version = "1", features = ["rt", "net", "time"] }
+axum = { version = "0.8", features = ["ws", "multipart"], optional = true }
+mlua = { version = "0.11", features = ["lua54", "vendored", "serialize", "error-send"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+toml = { version = "0.9", optional = true }
+toml_edit = { version = "0.23", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
+base64 = { version = "0.22", optional = true }
+zip = { version = "4", default-features = false, features = ["deflate"], optional = true }
+fs2 = { version = "0.4", optional = true }
+rand = { version = "0.9", optional = true }
+futures-util = { version = "0.3", optional = true }
+include_dir = { version = "0.7", optional = true }
+zstd = { version = "0.13", default-features = false, optional = true }
+roxmltree = { version = "0.21", optional = true }
 
 [target."cfg(windows)".dependencies]
 wasapi = "0.24.0"
@@ -44,6 +64,7 @@ windows = { version = "0.58", features = [
     "Win32_System_Performance",
     "Win32_System_Registry",
     "Win32_System_Com",
+    "Win32_System_WinRT",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Variant",
     "Win32_Media_Audio",
@@ -66,6 +87,7 @@ windows = { version = "0.58", features = [
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Media_Control",
+    "Storage_Streams",
     "Foundation",
 ] }
 
@@ -76,6 +98,11 @@ path = "src/main.rs"
 [[bin]]
 name = "trofeo_screen"
 path = "src/bin/screen.rs"
+
+[[bin]]
+name = "trofeo-studio"
+path = "src/bin/studio.rs"
+required-features = ["studio"]
 
 [target."cfg(target_os = \"linux\")".dependencies]
 # Loopback audio (bar EQ) via PulseAudio ATAU PipeWire+pipewire-pulse — lihat
@@ -92,6 +119,8 @@ libpulse-simple-binding = "2.28"
 x11rb = "0.13"
 
 [target."cfg(target_os = \"macos\")".dependencies]
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "metal", "wgsl"], optional = true }
+pollster = { version = "0.4", optional = true }
 # Loopback audio system lewat Core Audio "process tap" (API native macOS
 # 14.2+, tidak butuh BlackHole maupun izin Screen Recording) — lihat
 # src/audio_macos.rs. Device diambil lewat cpal, tapi sample dibaca langsung dari
@@ -112,3 +141,16 @@ objc2-core-audio-types = { version = "0.3", default-features = false, features =
     "std",
     "CoreAudioBaseTypes",
 ] }
+
+[[example]]
+name = "liquid_glass"
+path = "examples/liquid_glass.rs"
+required-features = ["studio"]
+
+[[example]]
+name = "blackout_probe"
+path = "examples/blackout_probe.rs"
+required-features = ["studio"]
+
+[build-dependencies]
+cc = "1"

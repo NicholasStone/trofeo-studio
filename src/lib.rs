@@ -50,6 +50,14 @@ pub mod hotkey;
 pub mod jpeg_decode;
 pub mod png_save;
 
+#[cfg(feature = "studio")]
+pub mod studio;
+
+#[cfg(feature = "studio")]
+pub(crate) mod audio;
+#[cfg(all(feature = "studio", target_os = "macos"))]
+pub(crate) mod audio_macos;
+
 pub const VENDOR_ID: u16 = 0x0416;
 /// Trofeo Vision 9.16 LCD.
 pub const PID_LY: u16 = 0x5408;

@@ -1,2 +1,44 @@
 target/
 *.log
+studio-web/node_modules/
+studio-web/dist/
+studio-app/node_modules/
+.studio-dev/
+studio-web/test-results/
+studio-web/playwright-report/
+
+# Build/test outputs and local instances
+**/target/
+/artifacts/
+**/__pycache__/
+*.pyc
+.DS_Store
+/.studio-demo/
+/.studio-local/
+/lcd-demo.png
+/.codex-relay-*
+
+# Local task queue, handoffs, proposals and reports (retain locally)
+/CODEX_TASK.md
+/CODEX_PROGRESS.md
+/PUBLISH_GITHUB.md
+/FEATURE_PLAN_*.md
+/FEASIBILITY_*.md
+/THIRD_PARTY_API.md
+/HANDOFF.md
+/chatgpt-export.md
+/chatgpt-handoff.md
+/*_REPORT.md
+/PET_PLAN.md
+/THIRD_PARTY_API_PLAN.md
+/STUDIO_PLAN.md
+
+# Standalone feasibility experiments and operational probes are not release content
+/examples/*
+!/examples/liquid_glass.rs
+!/examples/blackout_probe.rs
+
+# Versioned, credential-free external API examples
+!/examples/external_push.sh
+!/examples/external_push.py
+!/examples/external_push.mjs

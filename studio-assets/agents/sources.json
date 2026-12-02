@@ -1,0 +1,40 @@
+[
+  {
+    "asset": "kimi.ico",
+    "bytes": 15086,
+    "content_type": null,
+    "source": "https://www.kimi.com/favicon.ico"
+  },
+  {
+    "asset": "claude.png",
+    "bytes": 4787,
+    "content_type": "image/png",
+    "source": "https://claude.com/icon.png"
+  },
+  {
+    "asset": "cursor.png",
+    "bytes": 6694,
+    "content_type": "image/png",
+    "source": "https://cursor.com/marketing-static/icon-192x192-light.png"
+  },
+  {
+    "asset": "kimi-light.png",
+    "source": "https://www.kimi.com/favicon-light.ico",
+    "original": "studio-assets/agents/source/kimi-light.ico"
+  },
+  {
+    "asset": "kimi-dark.png",
+    "source": "https://www.kimi.com/favicon-dark.ico",
+    "original": "studio-assets/agents/source/kimi-dark.ico"
+  },
+  {
+    "asset": "codex.png",
+    "source": "/Applications/ChatGPT.app/Contents/Resources/icon-codex-light.png",
+    "owner": "OpenAI"
+  },
+  {
+    "asset": "codex-dark.png",
+    "source": "/Applications/ChatGPT.app/Contents/Resources/icon-codex-dark-color.png",
+    "owner": "OpenAI"
+  }
+]

@@ -364,6 +364,7 @@ mod macos_tests {
     /// Kext-nya harus terdeteksi (user client bisa dibuka tanpa root —
     /// privilege check terjadi saat memanggil selector, bukan saat open).
     #[test]
+    #[ignore = "Requires AMDRyzenCPUPowerManagement on an AMD Hackintosh"]
     fn kext_is_detected() {
         assert!(
             imp::Inner::new().is_some(),
