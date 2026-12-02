@@ -22,4 +22,4 @@ jobs:
       - run: npm --prefix studio-web test
       - run: npm --prefix studio-web run build
       - run: cargo check --locked --features studio --bin trofeo-studio
-      - run: cargo test --locked --features studio --lib studio:: -- --test-threads=1
+      - run: "cargo test --locked --features studio --lib studio:: -- --test-threads=1"
