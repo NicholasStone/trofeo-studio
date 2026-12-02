@@ -1,0 +1,25 @@
+name: Studio core
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio-web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libpulse-dev pkg-config
+      - run: npm --prefix studio-web ci
+      - run: npm --prefix studio-web test
+      - run: npm --prefix studio-web run build
+      - run: cargo check --locked --features studio --bin trofeo-studio
+      - run: cargo test --locked --features studio --lib studio::

@@ -1,0 +1,317 @@
+# Trofeo Studio
+
+本地运行的 LCD 可视化编辑器：Vue 编辑器、Lua 组件、TOML 布局、Rust 离屏渲染和 USB 输出。
+
+## v0.9–v0.10 新功能
+
+- 天气支持图标、3–5 日预报与日出日落，新增独立月历和表盘时钟，均支持四档尺寸。
+- 新项目默认逻辑格网（48×12 / 24×6 / 12×3），位置和跨度以格输入。预设默认组件间隔 8px，屏幕四周也留 8px；跨多格的同一组件内部连续，信息档位按逻辑占格保持。逻辑模式的 gap 同时控制间隔与四周边距；“进阶 / 自定义像素网格”保留原吸附行为。旧项目按原像素模式打开；切换先预览换算，确认后备份至数据目录 backups/pre-logical-*.zip，点击保存才保存项目。备份可作为项目 ZIP 导入恢复。
+- 未选中组件时，属性栏可设置四向渲染方向；90/270 度使用竖向逻辑画布。布局/设置需要应用后才用于屏幕播放。
+- 顶部“LCD 组件主题”控制屏幕画面：选择原始配色／亮色／暗色，再选择对应配色及 macOS 圆角／简约磁贴风格；预览后点击“应用到屏幕”发送到 LCD。切换保持布局和绑定；选择原始配色恢复项目原颜色。Zen 搭配位于未选中组件时的属性栏。
+- 组件内部也随主题变化：CPU 核条和频谱使用主副色，内存参数、天气温度/今天预报、音乐状态和 Agent 任务区使用轻染色底面；圆环及进度轨道采用主题色。自定义 Lua 可读取 `ctx.theme.roles.secondary/surface/border/radius`，原始配色模式没有 roles。
+- Agent 状态紧贴标题下方，任务区与底部辅助信息分区；右上角显示 Codex、Kimi、Claude Code 或 Cursor 的离线 Logo，随亮暗主题选用对应资源；其他来源使用终端标记。资源及来源见 studio-assets/agents/README.md。
+- 歌词组件跟随系统正在播放，当前句高亮、前后句淡化，支持长句滚动、暂停/跳播、同时间译文及提前/延后调整；后台按歌曲获取和缓存，适配组件主题。
+- “Studio 外观”独立控制编辑器的跟随系统／明亮／暗黑，保存到 ui.json；LCD 组件主题随项目保存，两者互不切换。
+
+## 使用
+
+当前源码版本为0.11.0。原生App构建产物在`studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`；默认用户数据位置见下文。macOS已构建验证，Windows/Linux的新传感器目前仅保留接口。日常界面开发可使用下文Vite热更新。
+
+
+macOS App：打开 `Trofeo Studio.app`。窗口与浏览器访问同一服务，关闭窗口会切至 Web Server 模式并保持静默，菜单栏和屏幕播放继续运行；从菜单栏选择“退出 Trofeo Studio”结束运行。首次 Studio/Web Server 只预览，依次点击“应用到屏幕”和“开始输出”后才占用 LCD。需要先退出正在使用设备的旧 `zen` / MacTR 程序。
+
+### 三种运行模式
+
+在页面右上角或菜单栏“运行模式”选择：
+
+| 模式 | USB/数据采集 | HTTP 服务 | Studio 独立窗口 |
+|---|---|---|---|
+| 简洁 | 按原开关继续 | 关闭，断开已有预览连接 | 销毁，释放 WebContent 前端 |
+| Web Server | 按原开关继续 | 开启，只用浏览器编辑 | 销毁 |
+| Studio | 按原开关继续 | 开启，也能用浏览器 | 开启 |
+
+模式切换保留同一个引擎和正在播放的版本，不自动保存或应用项目。页面/菜单切换时先将编辑器源码提交到恢复草稿；模式、当时音频和输出开关单独写入 runtime.json，下次启动恢复。简洁模式释放草稿 Lua VM、预览 JPEG 和像素缓存，保留播放、黑屏保活、定时、实时数据及音频采集。App 只保留轻量菜单栏入口；从菜单栏选择 Studio/Web Server，或重新打开同一个 App，即可回来。浏览器切入简洁后会停止轮询/预览，可以关闭该标签页。
+
+macOS 在销毁窗口后可能缓存 WebKit GPU/Networking 辅助进程；实机已验证 WebContent 页面进程退出。需要从启动开始就没有 WebKit 进程，可直接用 CLI 纯后端模式：
+
+```sh
+# 不启动 HTTP 或独立窗口，播放上次已应用画面；按需启用音频
+./target/release/trofeo-studio serve --mode simple --audio
+
+# 仅浏览器服务，可按需恢复 USB 输出与音频
+./target/release/trofeo-studio serve --mode webserver --start-output --audio
+```
+
+CLI 简洁启动会请求 USB；已有 applied.zip 时始终播放该快照，保留尚未应用的草稿；首次没有播放快照时自动验证/应用指定项目或 Zen。CLI 没有 Studio 窗口宿主，页面会禁用 Studio 选项；要返回 Web Server，Ctrl+C 退出后以 --mode webserver 重启。原生 App 支持 --mode simple/webserver/studio 启动覆盖；不指定时恢复已选择模式。CLI 的 --no-usb 用于隔离测试，所有模式均不能请求设备。
+
+系统音频默认关闭。“启用采集”开启 Core Audio tap；系统可能要求音频采集授权。切到“实时数据”查看实际频谱。应用不保存或上传音频。
+
+### 编辑流程
+
+1. 打开 Zen 模板或空白项目，在左侧添加组件。
+2. 点击画布组件，在右侧调整位置、尺寸、颜色和文字；数据绑定页选择输入。
+3. 拖动和缩放操作作用于组件外框。Shift 可多选，支持多选移动、缩放、对齐和水平分布。
+4. 在开发面板修改 TOML 或 Lua，点击“验证草稿”。新建 Lua 组件验证通过后出现在组件库。
+5. “保存”写入本机项目；“应用”切换播放版本。草稿编辑和模拟数据不会替换正在播放的版本。
+6. 导出 ZIP 可以迁移整个项目；图片通过资源页导入。导出 PNG 用于检查渲染效果。
+
+键盘：Cmd/Ctrl+S 保存，Cmd/Ctrl+Z 撤销布局，Shift+Cmd/Ctrl+Z 重做，方向键移动选中的未锁定组件一个网格，Shift+方向键移动五个网格。
+
+## 网格、尺寸与图层（v0.4）
+
+网格密度提供密集 20px、中等 40px、大网格 80px 三档。工具栏点击“网格设置”，可自定义格子边长（8–256px，不超过画布短边）和格间距（0–64px）；点击“应用网格”一次性调整草稿，可撤销。网格显示可以单独隐藏。
+
+拖动、缩放、属性数值输入和方向键均吸附到网格。格子大小和格间距分别保存：格子边长为 S、间距为 G 时，移动一步为 S+G，跨 N 格的组件边长为 N×S+(N−1)×G，相邻组件留白为 G。组件仍可叠加；跨多格的矩形覆盖内部间距。添加时优先寻找满足间距的空位。
+
+固定方格模式使用能容纳完整格子的区域，剩余边缘保留底色。例如 1920×462、80px 格子、12px 间距时为 21 列×5 行，可用区域 1920×448。旧项目省略 gap 时取 0，原位置和尺寸不变。
+
+要充分利用 1920×462，推荐在“网格设置”勾选“铺满画布”：按选定密度估算行列，将剩余像素均匀分配到格子，允许格子为长方形。所有边界落在整数像素，宽度或高度相差的 1px 会均匀分配，最后一列和一行恰好到画布边缘。大档 80px、间距 0 时为 24 列×6 行，每格 80×77px；中等 40px、间距 8 时为 40 列×10 行，每格约 40.2×39px。推荐从中等 40px、间距 8px、铺满画布开始。旧项目省略 `fit` 时使用固定方格模式。
+
+| 档位 | 默认尺寸 | 20px 网格 |
+|---|---|---|
+| nano | 80×40 | 4×2 |
+| mini | 160×80 | 8×4 |
+| normal | 320×160 | 16×8 |
+| large | 480×320 | 24×16 |
+
+上表为默认密集网格下的尺寸。切换更大的网格或非零间距时，档位尺寸会吸附为最接近的完整格子；组件库显示实际尺寸。添加组件前选择档位，也可在右侧切换；手动调整支持任意整数格的矩形。四档控制信息密度，默认组件会随档位调整内容。新组件优先寻找空闲网格，画布已满时允许重叠。图层列表越靠上显示越靠前，支持置顶、置底、逐层移动、隐藏与锁定。
+
+公共背景接受 `#RRGGBB` / `#RRGGBBAA`，透明背景为 `#00000000`。整体透明度控制整个组件。Lua 自己绘制的实色节点仍保留其颜色，需要透明内容时应在脚本中省略该节点或设置节点 alpha。
+
+旧版项目第一次打开会先备份到 `backups/pre-upgrade-*.zip`，再转换编辑草稿的网格；仅未改动的默认 Lua 会升级到新组件。自定义脚本、已应用快照保持原样，转换后需要保存并应用才能切换屏幕画面。未改动的 v0.5 正在播放脚本会升级为带滚动和双列信息的版本。
+
+## 开发与构建
+
+需要 Rust、Node.js 与对应平台的本地构建工具。Lua 解释器和默认中文字体随二进制打包，最终用户无需安装开发工具。
+
+日常 Vue/CSS 开发：先打开 App 或启动 CLI 引擎，再在仓库根目录运行：
+
+```sh
+npm --prefix studio-web run dev
+# 等价入口：npm --prefix studio-app run dev:web
+```
+
+开发页位于 http://127.0.0.1:5173/，会自动读取当前数据目录的 instance.json、打开认证页面并连接 API/实时预览；不输出启动凭据。它与 App 共用当前项目和 USB 引擎，保存/应用作用于同一画面。Vue/CSS 保存后通过 Vite 热更新，页面底部标明“开发模式 · 热更新”；网格仅显示淡细线，不再用色带覆盖组件。界面开发无需重新编译 Rust 或打包 App。运行终端按 Ctrl+C 结束前端服务，App/USB 引擎继续运行；已有开发服务时直接使用该页面。
+
+Lua/TOML 可在 Studio 源码面板验证并应用。也可用 CLI 的 --project 指定开发项目目录：引擎每秒检测文件变化；没有未保存草稿时加载为草稿，有未保存草稿则显示磁盘冲突供用户选择，播放版本仍由“应用”切换。
+
+Rust 引擎开发使用 cargo run 增量编译，无需生成 App 包。需要独立项目时，在一个终端运行：
+
+```sh
+TROFEO_STUDIO_DATA="$PWD/.studio-dev" cargo run --features studio --bin trofeo-studio -- serve --project studio-templates/zen --demo --no-usb
+```
+
+另一个终端连接这个独立引擎（先结束已有的 5173 前端服务）：
+
+```sh
+TROFEO_STUDIO_DATA="$PWD/.studio-dev" npm --prefix studio-web run dev
+```
+
+Rust 改动后重新运行 cargo run，再重启前端命令以读取引擎新端口/会话。BROWSER=none 可只启动开发服务而不自动打开浏览器。修改原生窗口/菜单可用 npm --prefix studio-app run dev 运行 Tauri 调试程序；界面热更新仍使用上述浏览器入口。以下为发行构建命令：
+
+```sh
+npm --prefix studio-web ci
+npm --prefix studio-web run build
+cargo build --release --features studio --bin trofeo-studio
+
+./target/release/trofeo-studio serve
+./target/release/trofeo-studio serve --demo --no-usb --data-dir /tmp/trofeo-studio-dev
+./target/release/trofeo-studio serve --project /path/to/project
+./target/release/trofeo-studio render --demo --output preview.png
+```
+
+打开终端打印的完整链接，其中启动凭据会在进入页面后移除。服务仅监听 `127.0.0.1`，支持 `--port PORT`；默认自动选择端口。
+
+Tauri App：
+
+```sh
+npm --prefix studio-app ci
+cd studio-app
+npm run build
+```
+
+生成目录为 `studio-app/src-tauri/target/release/bundle/macos/`，设置 `CARGO_TARGET_DIR` 时位于该目标目录的 `release/bundle/macos/`。本版本使用 ad-hoc 本地签名，未做对外发布的 notarization。App 最低 macOS 14.2，当前验收目标为 Apple Silicon。
+
+旧程序构建不需要 Studio feature、前端或 Tauri：
+
+```sh
+cargo build --release --bin zen
+```
+
+## 本机数据
+
+默认路径：macOS `~/Library/Application Support/Trofeo Studio/`；Windows `%LOCALAPPDATA%/Trofeo Studio/`；Linux `$XDG_DATA_HOME/trofeo-studio/` 或 `~/.local/share/trofeo-studio/`。
+
+- `project.zip`：用户保存的项目。
+- `draft.zip`：自动恢复草稿，约每两秒写入变化后的草稿。
+- `applied.zip`：独立的已应用快照，包含脚本与资源。
+- `workspace/`：可用外部编辑器修改的 TOML、Lua 和图片资源。显式 `--project` 时使用给定目录。
+- `instance.json`：当前服务地址，权限限制为本机用户。
+
+服务检测工作目录文件变化；没有未保存修改时重载，有冲突时要求选择保存草稿或从磁盘重载。重新启动恢复草稿和已应用快照，物理输出仍需手动启用。
+
+保存时已不再使用的托管资源移入项目 `.studio/removed/`，可从该目录取回；不会直接永久删除。
+
+可以通过 `--data-dir DIR` 或环境变量 `TROFEO_STUDIO_DATA` 为开发、测试与 App 指定独立目录。不要让两个进程同时写同一数据目录。
+
+## 默认数据绑定
+
+新添加的 CPU、内存、时钟、频谱、Agent 组件自动使用默认数据源。数据绑定页提供“默认 · 数据源”选项和“使用默认绑定”按钮，可随时切换为手动数据源或“未绑定”。Agent 默认自动选择需要处理的会话，也可在“监控 Agent”中指定 Kimi、Codex、Claude Code、Cursor、DSH；“按数据绑定”保留手动字符串绑定方式。
+
+TOML 的绑定值 `"@default"` 表示使用组件输入声明的默认源；缺省或空值仍表示未绑定，旧项目的手动选择和已应用版本保持原有含义。旧内置脚本也会获得推荐默认选项；已有组件需要主动选择默认或点击“使用默认绑定”。
+
+## Lua API v1
+
+组件样例在 `studio-templates/zen/components/`。脚本返回 `api_version=1`、唯一 `id`、`name`、`properties`、可选 `inputs` 及 `render(ctx)`。输入可声明 `default_binding="system.cpu.usage_percent"`，供编辑器的默认选项和 `@default` 使用；实例的手动选择优先。参数类型支持 string、number、boolean、color、enum、asset。
+
+- `ctx.props`：含默认值的组件参数。
+- `ctx.data`：按实例 bindings 注入的数据，不可用值为 nil。
+- `ctx.status`：输入的 ok/unavailable 状态。
+- `ctx.size.width/height`：实例尺寸。
+- `ctx.variant`：nano / mini / normal / large；未指定时按矩形短边和宽度推断。
+- `ctx.style.background/opacity`：已解析的公共背景与整体透明度。
+- `ctx.time.elapsed/dt`：单调时间与帧间隔。
+- `ctx.state`：独立实例状态，可选 `init(state, props)` 初始化，`update(ctx)` 更新。
+
+描述符可提供 `default_background="#121217"`；Rust 在节点之前绘制背景，因此切换透明背景无需修改 Lua。可选 `sizes={nano={width=80,height=40},mini={width=160,height=80},normal={width=320,height=160},large={width=480,height=320}}` 定制四档尺寸，省略时采用默认值。
+
+TOML 使用 `[canvas.grid] enabled=true, size=40, gap=8, fit=true`，每个 `[[components]]` 可配置 `variant="normal"`、`background="#00000000"`、`opacity=0.8`；组件数组顺序从底到顶。源码中的离网格坐标会提示诊断，可视化接口则会自动吸附。
+
+组件属性“背景与叠加”提供独立背景透明度百分比：滑块或直接输入 0–100，0% 不透明、100% 完全透明，只修改背景 RGBA 的 alpha；原文、图标和组件内部绘制保持。更换颜色保留透明度，RGBA 文本与百分比同步；0.10.3 已移除冗余“透明背景”复选框，直接设置 100% 即全透明。“整体不透明度”仍控制整个组件，数值 100% 为完全不透明。已有项目沿用原 alpha，升级不会改变画面。 “显示边框”开关控制主题绘制的组件外轮廓，取消后隐藏边线，圆角和背景仍保留；Lua 自绘内部线条按脚本显示。开关随保存/应用持久化，旧项目默认开启。TOML 可设置 `show_border=false`，省略时为true。
+
+同一区域提供“统一圆角”和左上、右上、左下、右下四个输入，单位px，支持0–4096；0为直角。数字输入在编辑期间保留，界面刷新不会覆盖正在输入的内容，可先清空再重输；完成后点击其他位置或按Tab失去焦点即提交。未修改时跟随主题，点击“恢复主题默认圆角”可恢复；也可给简约磁贴或没有主题的组件设置圆角。半径超过可用尺寸时，所有角按比例缩小，避免相邻圆角重叠。圆角裁切背景及内容，主题外边框沿同一轮廓绘制，设置随保存/应用和复制保留。TOML可设置 `corner_radii=[左上, 右上, 右下, 左下]`，省略时继承主题；不会修改Lua节点自身的圆角属性。
+
+`render` 返回节点数组。支持 rect、circle、ring、text、image、line/path（折线点数组）、group（children 与局部偏移）。坐标以组件左上角为原点，组件边界自动裁剪。
+
+text 支持 font_size、color、width、align、wrap；单行可设置 `overflow="marquee"`、`scroll_elapsed`（秒）、`scroll_speed`（8–120px/s，默认 32）和 `scroll_pause`（0–10s，默认 2），超宽内容会在节点宽度内裁切并往返滚动。滚动组件应声明 `animated=true`，并由 Lua state 在内容改变时重置计时；wrap=true 时优先换行。ring 支持 fraction、thickness、track_color；image 支持 asset、contain/cover。颜色为 `#RRGGBB` / `#RRGGBBAA`。当前使用内置 MiSans Regular；缺字时自动回退到内置 Noto Sans SC，测宽、换行、省略号、居中和滚动绘制使用相同字形。补充字体按需加载，同一进程的多个渲染器共享；无需安装系统字体。导入自定义字体和复杂变换留待后续。
+
+text 节点设置 `height` 与 `valign="middle"` 可按实际字形边界垂直居中；同时 `align="center"` 可用于环形图中央数值。image 支持内嵌 `data_uri` PNG/JPEG（最多 256KiB），只解码图片，不请求网络地址。
+
+Lua 禁用文件、系统命令和动态模块入口，设置内存、指令及节点预算。用于运行自己开发的主题；不是不可信第三方代码的强隔离容器。
+
+版本约定：每次小修复发布将第三位 +1（例如0.11.0 → 0.11.1）。Studio 界面从包版本读取完整版本号；前端/原生包及相应锁文件同步，更新记录见 `CHANGELOG.md`。
+
+## 仪表字体与占用率颜色
+
+默认字体为 MiSans Regular，缺字回退到 Noto Sans SC，已验证日文间隔点 `・`（U+30FB）和音乐符号 `♪`。CPU / 内存环形图中央百分比按实际字形边界水平、垂直居中，包含个位数、三位数以及不可用的 `--`。
+
+“按占用率变色”（`auto_color`）默认开启：低于 70% 使用“默认颜色”（accent），70%–89.9% 为黄色，90% 及以上为红色；关闭后全部使用所选默认颜色。CPU 总环按总负载、每核条按该核心负载；内存按已用比例判断，未接入 macOS 的 memory pressure 指标。四档尺寸均支持颜色开关。
+
+## 面板控制、定时亮度与定时黑屏
+
+编辑器底部“面板控制”及 macOS 菜单栏的“面板控制…”打开同一个设置面板，包含黑屏、常规亮度、定时亮度、定时关闭屏幕、目标刷新频率和空闲降帧。设置“保存并生效”后写入本机 `display.json`，独立于项目草稿/播放快照，不改变布局或要求重新应用场景。
+
+默认启用每天 **23:00 至次日 08:00、25% 亮度**，按电脑本地时间判断。开始时刻包含、结束时刻不包含，支持跨午夜，也支持白天时段。时段结束恢复记录的常规亮度；在定时时段修改常规亮度会用于其他时段，关闭定时可立即使用常规亮度。开始、结束时间与定时亮度均可修改，开始和结束不能相同。睡眠唤醒、App 重启和电脑时区改变后按当前时间重新判断；不会自动取消黑屏或启动已停止的输出。菜单栏可直接勾选开关定时，并显示当前配置时段。
+
+“启用定时关闭屏幕”默认关闭，初始时段同为 23:00–08:00，可独立修改。两项定时可同时开启、时段可重叠，**重叠期间黑屏优先**；黑屏结束后，仍在亮度时段则恢复定时亮度，否则恢复常规亮度。例如定时亮度 23:00–08:00、定时黑屏 00:00–07:00：23:00 降至 25%，00:00 黑屏，07:00 恢复 25%，08:00 恢复常规亮度。手动黑屏保持不变；停止输出后定时不会自行启动 USB。菜单栏有独立的定时黑屏开关。`display.json` 中 `off_schedule` 保存 enabled/start_minute/end_minute，旧版本配置自动补齐默认关闭。
+
+刷新频率默认跟随项目，活动/空闲沿用项目设置。可指定 1–30 FPS 的预览和上屏活动目标，默认勾选“空闲时自动降低刷新率”；取消该选项后持续使用目标帧率。实际速度受渲染耗时和 USB 性能影响。精确补足每帧等待时间，设置改变会立即打断旧的帧率等待。
+
+黑屏每 500ms 重发缓存纯黑帧保活，避免 LY 固件停帧后回到 Logo；取消手动黑屏后按当前定时规则恢复已应用画面；原来的“停止屏幕输出”释放 USB 并保留最后一帧。常规亮度范围为 1–100%，菜单栏仍可选 25% / 50% / 75% / 100%。当前实际亮度与定时是否生效显示在编辑器底部和控制面板中；黑屏时显示 0% 和对应的手动/定时状态。
+
+这些功能调整上屏像素，不改变编辑草稿预览。本 LY 协议实现未发现确认可用的背光或断电命令；黑屏仍有背光，软件亮度不等于硬件背光调节。App 运行时执行定时，关闭编辑窗口后后台继续运行。
+
+## 天气与时钟
+
+新增“天气”（`weather.current`），四档尺寸均可用。辅助文字最小 14px，normal 的湿度/风速通常 16px、来源 14px，large 分别为 18px/16px；紧凑高度会重新排布底部信息行。属性“城市”默认上海，可填写中英文城市名，如“太原”“Tokyo”“Paris, France”；每个组件可设置不同城市，按城市名去重，最多同时采集 8 组城市/来源/定位模式。默认绑定 `weather.locations`（array），组件从中匹配自己的城市。实时显示气温（°C）、天气、湿度和风速（m/s），normal / large 显示城市当地的更新时间及 Open-Meteo 来源。
+
+城市检索由 [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) 提供；天气可手动选 [中国 CMA](https://open-meteo.com/en/docs/cma-api)、[日本 JMA](https://open-meteo.com/en/docs/jma-api)、[德国 DWD](https://open-meteo.com/en/docs/dwd-api)、[美国 NOAA](https://open-meteo.com/en/docs/gfs-api)、[英国 UKMO](https://open-meteo.com/en/docs/ukmo-api)，或原 Open-Meteo 自动源。它们是不同气象机构/模型的数据，统一通过 Open-Meteo 接入，并非互相独立的天气服务平台。无需密钥，使用公共非商业接口，底部保留机构与平台来源。UKMO数据许可为CC BY-SA 4.0，其余以提供方页面为准。
+
+默认“自动（按位置/时区）”：手动城市以城市IANA时区、设备定位以附近坐标解析出的时区做匹配；比较机构所在时区的当前UTC偏移，支持夏令时、半小时时区和日期线，选择24小时环形距离最近者。并列时按固定顺序选择，这是一项就近偏好。手动选择优先于自动；模型不可用时回退Open-Meteo自动源并标记“备用”，不把旧来源伪装成所选来源。同城不同源/定位模式独立缓存。请求在后台进行，正常约10分钟刷新，失败约1分钟重试并保留有效旧数据、标记更新延迟；单次最多15秒。模拟预览不为草稿请求真实天气，已应用画面按自身配置使用实时数据。
+
+在天气组件“设计 → 天气地点”开启“使用设备位置”，或点击“获取 / 更新设备位置”后，当前浏览器/系统才会请求定位。原生App首次授权后按需每小时单次更新，CLI浏览器只获取一次附近位置；纬经度以0.001°保存（有效精度至少150米），位于本机数据目录 `location.json`，Unix权限0600；坐标会用于所选天气接口的请求。移动后可手动更新；清除本机定位会停止原生后台更新，也不随项目ZIP导出。拒绝、超时或平台不支持时清除已有坐标，自动天气源按系统时区选择，天气地点仍使用可编辑的手动城市，界面明确显示该依据，不从时区猜测精确城市。关闭组件的定位选项恢复手动城市模式。
+
+原生macOS定位由后台进程持有，不依赖窗口或Web Server；CLI定位依赖打开页面的浏览器。系统/浏览器拒绝或不支持定位时使用上述回退。
+
+“时钟与日期”新增“时间与日期同行”（`inline`）开关，默认关闭以保留上下布局；开启后同一行左侧时间、右侧日期，nano 使用紧凑月/日。新组件升级保留已有的位置、尺寸、颜色和绑定。
+
+## 正在播放组件
+
+normal / large 右上角显示28 / 36px状态徽标，内部矢量图标18 / 24px并居中；播放、暂停、停止、读取和不可用均用图标，不再显示状态文字。mini / nano使用紧凑图标。
+
+选中“正在播放”组件，在右侧“设计 → 允许的播放器”管理名单。默认允许 Apple Music、网易云音乐、QQ 音乐、Spotify、VLC、IINA 等常见影音播放器；展开“常见影音播放器”可取消或重新勾选。从“添加其他播放来源”选择浏览器或其他 App 后点击“添加到允许名单”，已添加的来源可移除。其他 App 向系统提供过播放信息、被 Studio 读取后才会进入历史候选；旧版和 Studio 未读取期间的播放记录不会补录。
+
+名单是本机设置，保存在数据目录 `media-players.json`，修改后立即影响正在播放数据和歌词，不修改项目草稿或绑定。未允许的当前来源显示“来源未允许”，不保留其曲目信息；历史只保存 App 名称与标识。系统仅提供当前会话时，排除当前来源会清空显示。模拟数据不受此名单影响。
+
+组件库新增“正在播放”（`media.now_playing`），支持 nano / mini / normal / large、透明背景、图层叠加与默认绑定。小尺寸显示曲名和状态；mini 及更大尺寸将歌手和专辑放在同一行的左右两列，隐藏专辑时歌手占满该行。normal / large 显示进度条及放大的已播时间、总时长（默认 18px / 28px）。强调色、进度和专辑显示可在属性页调整。
+
+歌名、歌手、专辑及播放器名称超过各自列宽时，按字体实际像素宽度往返滚动，在两端各停留 2 秒，默认速度 32px/s；短文本保持静止。换歌或元数据改变后从头开始。`scroll_text` 可关闭滚动、恢复省略号；`scroll_speed` 和 `scroll_pause` 可调整速度和停留时间。文本始终裁切在各自列内，支持透明背景。
+
+normal / large 默认显示封面，`show_cover` 可关闭；nano / mini 优先保留文字。macOS 接收系统封面，Windows 读取系统缩略图，Linux 读取 MPRIS 的本地 file:// 封面（暂不下载 HTTP 封面）。图片在后台限制源大小 4MiB、尺寸 4096×4096，归一到最多 256px；损坏或缺失时显示占位图，空会话清空封面。模拟数据包含示例封面。
+
+新增组件后，切换“实时数据”读取系统当前媒体会话。模拟模式显示带“模拟”标记的示例歌曲；“应用”后的屏幕始终使用实时数据。当前版本只读取信息，不发送播放、暂停或切歌命令，也不需要网易云账号或 API 服务。
+
+| 平台 | 读取方式 | 运行条件 |
+|---|---|---|
+| macOS | 内置 MediaRemote 事件桥，单独后台进程 | 播放器需发布系统 Now Playing；使用私有 API，系统更新后可能需要更新适配 |
+| Windows | 系统 SMTC 会话 | 播放器启用系统媒体集成；尚未在 Windows 实机验证 |
+| Linux | MPRIS / `playerctl` | 安装 playerctl，播放器提供 MPRIS；尚未在 Linux 实机验证 |
+
+网易云音乐通过同一系统来源读取；能否显示取决于该客户端是否发布媒体信息，未发布的字段显示为空。当前 macOS 验证了桥接进程的启动、空会话和退出；上游端到端自检返回 4（没有读到临时测试曲目），尚未确认本机网易云真实曲目读取可用。组件不会把旧曲目信息保留为当前播放。
+
+Lua 输入的默认来源：`media.title`、`media.artist`、`media.album`、`media.player`、`media.state`、`media.status`、`media.message`、`media.cover`（image）、`media.position`、`media.duration`；另有 `media.progress`（0–100）。时间单位为秒；未知时间为 null。`state` 为 playing / paused / stopped / loading / unavailable，`status` 为中文展示文本。暂停时进度保持不动，无会话时清空元数据。只有预览或屏幕实际用到媒体绑定时才启动读取。
+
+已有项目重启或导入时自动补充组件脚本，保留布局和自定义 Lua，启动前备份为 `backups/pre-upgrade-*.zip`；保存版本和已应用播放快照不参与迁移。
+
+## 歌词组件
+
+在组件库点击“歌词”（`media.lyrics`）添加到画布，调整大小/位置后点击“应用到屏幕”。已有项目只补充组件脚本，不自动插入组件、改布局或应用其他草稿。建议宽度至少 320px；长句较多时可拉宽到 480–640px。四档尺寸均可用，歌词原文下限 14px、译文下限 12px；建议高度至少 120px 以显示三组原文与译文。
+
+当前显示上一句、当前句、下一句三组歌词；有译文时放在对应原文下方第二行，字号更小。切句用 0.5 秒动画由下向上移动，边缘淡出，当前句使用主题强调色。背景默认约 53% 不透明（alpha 0x88），文字保持独立透明度，不显示歌曲名、歌手或来源；公共背景属性仍可调整颜色/透明度。小尺寸放不下三组时优先当前一组。属性可调原文字号、译文字号（默认 16px，自动小于原文）、译文开关、长句横向往返和时间偏移。歌词提前正值提前、负值延后；暂停冻结纵向和横向动画，跳播直接定位。旧内置脚本升级时只更新歌词样式及对应旧属性，保留布局和其他组件；自定义脚本保留。
+
+后台按以下顺序获取歌词，来源仍在数据绑定中保留，组件不显示：
+
+1. **Apple Music 本地**：macOS 只读 Music 已下载的 `Cache.db` / `fsCachedData`，匹配曲目后解析 TTML；不打开播放器、不读取账户凭据，也不写播放器缓存。只查最近 160 个索引候选及最多 160 个最近缓存文件。其他系统直接使用后续来源。
+2. **QQ 音乐 → 酷狗音乐 → LRCLIB**：本地与本项目缓存没有命中时按顺序查询；已知曲长时核对 ±2 秒，曲名与歌手也须匹配，避免翻唱、Live 和短剪辑。QQ 优先同专辑候选，提供时合并译文。服务异常继续回退，纯文本结果仍会继续寻找同步版本。
+3. **AMLL TTML DB**：QQ 搜索确定准确 Songmid 后先用该 ID 查社区 TTML，命中则优先于 QQ LRC；不按模糊歌名或歌词末时间猜版本。
+
+只有可见歌词组件被预览或屏幕播放消费时才启动后台读取。网络源按需发送当前曲目的歌名、歌手、专辑、时长或已匹配的平台 ID，不发送音频或整个音乐库。接口与缓存均在后台线程处理，不在 USB 渲染线程等待网络。QQ/酷狗使用公开匿名接口，可用性变化时自动回退。[LRCLIB 文档](https://lrclib.net/docs)、[AMLL 歌词库](https://github.com/amll-dev/amll-ttml-db)；本地格式依据 [apple-music-lyrics](https://github.com/Takpap/apple-music-lyrics)，平台接口参考 [LyricsKit](https://github.com/ddddxxx/LyricsKit)。
+
+支持行级 LRC 多时间戳、毫秒偏移、空白间奏和同时间副行，以及 TTML 嵌套词片段、Apple 头部译文、AMLL 行内译文和独立中文本地化；TTML 当前转换为组件原有的行级时间轴，不新增逐字动画。只有来源含译文时才显示译文，不自动翻译。前奏/间奏、纯音乐、查找中、未匹配和服务不可用各有状态。仅有纯文本或播放器没有进度时显示文本，不生成虚假的同步/逐字时间轴。歌词库未覆盖的曲目显示“暂无匹配歌词”。
+
+磁盘缓存位于数据目录 `lyrics-cache/`，最多 64 首，成功缓存 30 天，所有来源均明确无匹配时缓存 6 小时；暂时失败不写负缓存，约 5 分钟重试。缓存 schema 已升为 v2，旧 LRCLIB 缓存会重新匹配一次；新缓存保留实际来源。每次匹配先查 Music 本地缓存，在线结果展示期间每 30 秒复查，以接住播放器稍后下载的歌词。每个来源顺序请求且间隔至少 350ms，各自遵守 Retry-After，不拖延其他来源的回退。删除组件或不再消费时关闭对应后台读取；简洁模式已应用的歌词仍能跟随 USB 播放。
+
+数据绑定：`media.lyrics` 是 `{time: 秒或 null, text: 文本}` 数组；`media.lyrics_status` 为 synced / plain / instrumental / loading / not_found / unavailable / stopped；另有 `media.lyrics_message`、`media.lyrics_source`，播放位置仍用 `media.position`。模拟歌词为原创示例，不发起网络查询；已应用版本始终使用实时数据，因此播放版若有歌词组件仍按需查询。
+
+
+## 数据与限制
+
+支持 CPU、动态每核负载、内存、时钟、天气、音频频谱、Agent 会话状态、兼容的进程存活状态及系统正在播放/歌词信息。CPU 温度仍不可用。Agent 采用 Hook 优先、会话日志回退，后台读取 Kimi / Codex / Claude Code / Cursor / DSH 的项目、工具、简短可见摘要和执行/授权/问答状态；无明确授权事件时不根据文字或未返回工具调用猜测授权等待。
+
+选中 Agent 组件后，在属性顶部直接选择要监控的 Agent，所需绑定自动设置；原始绑定收在默认折叠的“高级绑定”。未接入 Hook 时，面板提供“安装 Hook”入口并自动选对 Codex/Claude Code，也可从左侧组件库打开“Agent 接入”。在引导界面点击“自动安装”会备份并合并所选客户端配置，保留其他设置和 Hook；重复安装不会重复添加，配置无效时停止。结果中显示目标和备份路径，仍可复制或下载当前 App 对应配置。只读检查会区分未接入、已配置待事件、已收到事件和配置不可读取，内置 LCD Agent 卡片也显示缺 Hook 提示。Kimi/Cursor/DSH 使用本地会话适配，无需安装 Hook。安装后需在相应客户端审核、信任并启用，开始新会话。Studio 只在点击“自动安装”时写入所选客户端配置，不更改权限或信任设置。Kimi 和 DSH 的授权请求/结果可直接读取本地事件。详细流程、事件协议和路径见 [AGENT_HOOKS.md](AGENT_HOOKS.md)。只匹配原样内置 Agent 脚本进行升级，保留已有位置和自定义 Lua；已应用快照保持原样，升级草稿需点击“应用到屏幕”后显示新组件样式。
+
+物理输出针对 1920×462 的 Trofeo Vision。其他画布尺寸可离线编辑，开始输出时会检查尺寸。图片限 PNG/JPEG、最大 4096×4096；项目解压后上限 40 MiB。JPEG 自动降低质量以满足每帧 450,000 字节的设备限制。
+
+当前实现一个活动项目，通过保存、导出和导入切换；批量项目管理、组件内部节点双向编辑、竖屏、多屏、视频、登录启动 UI 及自动更新尚未加入。Windows/Linux 的基础实现可构建，硬件与安装包需要各平台实测。
+
+## 验证
+
+```sh
+npm --prefix studio-web test
+# 先按上文构建最新前端及CLI；圆角真实键盘回归需Node.js 22+、Chrome（CHROME_BIN可覆盖路径）
+node scripts/test_corner_input.mjs
+# 天气源与定位回归，仅使用模拟坐标/站点权限，不获取真实位置
+node scripts/test_weather_location.mjs
+cargo test --features studio --lib
+python3 scripts/test_studio_api.py
+```
+
+API 集成测试会创建隔离目录与 USB-disabled 服务，验证会话、来源检查、版本冲突、Lua 超预算、草稿/播放隔离、ZIP 和重启恢复；不占用物理屏幕或主动开启音频。
+
+## 许可与字体
+
+应用代码保持 GPL-3.0-or-later。默认使用 MiSans Regular（原始字体，Version 4.009），编辑器和 LCD 渲染均内嵌字体。本软件使用 MiSans 字体；字体版权及许可单独适用，见 `studio-assets/fonts/MiSans-NOTICE.md`、`MiSans-License.pdf`，均随 App 打包。缺字回退字体 Noto Sans SC 来自 [google/fonts](https://github.com/google/fonts/tree/main/ofl/notosanssc)，将可变字体实例化为 weight 400；许可证见 `studio-assets/fonts/OFL.txt`，随 App 一并打包。图标由 `scripts/make_studio_icon.py` 生成。
+
+macOS 媒体桥采用 [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter)，固定源码版本见 `vendor/mediaremote-adapter/UPSTREAM.md`；BSD-3-Clause 许可与来源说明随 App 打包。
+
+### 后台定位（0.10.10）
+
+原生 macOS App 的天气设备定位在用户点击后启动单次定位，并在有定位天气组件使用时每小时刷新一次；关闭窗口或切换简洁模式后仍由进程更新。清除本机定位会停止后续获取并清除坐标。浏览器连接 CLI 时仍为单次定位。行政区解析成功后显示“城市·区县”；失败保留“设备附近”，无定位权限时按系统时区选天气源并使用手动城市。仅保存最近的附近坐标，不记录位置历史。
+
+### v0.11 组件与传感器
+
+时钟与天气宽扁时自动左右排布，高窄天气和表盘采用上下排布；四档仍控制信息密度。歌词按高度显示1–9行组。设计面板的“毛玻璃背景”模糊其下方已合成内容，透明度100%时背景全透；使用四分之一缓存，空闲冻结，仍按主题与四角裁切。
+
+macOS后台每秒采集：`system.disk.percent`（Data卷）、`system.net.up/down`（B/s，en*接口）、`system.temp.cpu/gpu`（°C）、`system.fan.0.rpm/1.rpm`、`system.gpu.usage`。每个字段附`.status`（ok/unavailable/stale）、`.source`、`.updated_at_ms`；失效数值为null，可显示`--`。缺少硬件或系统限制时返回不可用，不以0冒充。模拟数据附`system.sensors.simulated=true`，来源标“模拟示例”。Windows/Linux当前这些新源返回不可用。
+
+关闭Studio窗口后保留后台服务；Web Server模式启动和进程切换不会自动打开浏览器。通过菜单“在浏览器中打开”主动打开。原生测试可传`--data-dir <临时目录> --no-usb`隔离USB输出。黑屏仍为软件黑帧，背光控制尚无适用于LY的已验证指令。

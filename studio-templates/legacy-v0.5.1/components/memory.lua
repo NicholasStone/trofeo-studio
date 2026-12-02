@@ -1,0 +1,20 @@
+return {
+ api_version=1,id="memory.card",name="内存仪表",default_background="#121217",
+ properties={accent={type="color",default="#7AC6FF"}},
+ inputs={percent={default_binding="system.memory.percent",type="number",unit="percent"},used={default_binding="system.memory.used_gb",type="number",unit="GB"},total={default_binding="system.memory.total_gb",type="number",unit="GB"}},
+ render=function(c)
+  local w,h=c.size.width,c.size.height local p=c.data.percent
+  local value=p and string.format("%.0f%%",p) or "--"
+  local gb=c.data.used and string.format("%.1f / %.0f GB",c.data.used,c.data.total or 0) or "等待采样"
+  if c.variant=="nano" then return {{type="text",x=6,y=6,width=w-12,text="RAM "..value,font_size=math.min(16,h-12),color=c.props.accent}} end
+  if c.variant=="mini" then return {
+   {type="text",x=10,y=8,width=w-20,text="内存 "..value,font_size=20,color=c.props.accent},
+   {type="text",x=10,y=h-26,width=w-20,text=gb,font_size=14,color="#8A8A96"}} end
+  local d=math.min(w*.44,h-52) local y=(h-d)/2
+  return {
+   {type="ring",x=16,y=y,width=d,height=d,fraction=(p or 0)/100,thickness=math.max(4,d*.055),color=c.props.accent},
+   {type="text",x=16,y=y+d*.34,width=d,align="center",text=value,font_size=math.min(36,d*.27),color="#E8E8EC"},
+   {type="text",x=w*.54,y=h*.27,width=w*.42,text="内存",font_size=20,color="#8A8A96"},
+   {type="text",x=w*.54,y=h*.53,width=w*.42,text=gb,font_size=c.variant=="large" and 22 or 16,color=c.props.accent}}
+ end,
+}

@@ -1,0 +1,181 @@
+[简体中文](README.md) | [English](README.en.md) | [Bahasa Indonesia](README.id.md)
+
+> **Note:** `README.id.md` is the preserved upstream driver documentation and does not yet cover the new Trofeo Studio features.
+
+# Trofeo Studio
+
+**This project was 100% written by AI and has not undergone human code review.**
+
+**Version:** `0.11.0` | **License:** `GPL-3.0-or-later`
+
+
+---
+
+## Overview
+
+**Trofeo Studio** is a cross-platform Rust driver and visual layout editor for the **Thermalright Trofeo Vision 9.16 LCD** secondary display.
+
+- **Hardware & Protocol**: Communicates over USB `0416:5408` using the **LY protocol** at `1920×462` resolution.
+- **Pipeline**: Image rendering → JPEG encoding → USB transfer.
+- **Important Distinction**: The display receives rendered image frames over a custom USB protocol; it is **not a system-recognized HDMI monitor**.
+
+## Screenshots (Simulated Data)
+
+The screenshots below were captured using `--demo` simulated data to illustrate the editor UI and rendered display frame:
+
+| Trofeo Studio Editor (Demo Data) | Simulated LCD Output |
+| --- | --- |
+| ![Trofeo Studio Editor Demo Screenshot](docs/screenshots/studio-demo.png) | ![Simulated LCD Output](docs/screenshots/lcd-demo.png) |
+
+## Features
+
+### Visual Editor & Widget System
+
+- **Editing Canvas**: Vue / Konva visual canvas supporting a **draft / save / apply** workflow.
+- **Lua Widgets & Data Binding**: Supports Lua-based widgets and dynamic data binding.
+- **Built-in Widgets**: CPU, Memory, Clock, Dial/Gauge, Monthly Calendar, Weather, Music, Lyrics, Agent Status, Audio Spectrum, and Custom Text/Image.
+
+### Layout, Themes & Display Controls
+
+- **Layout & Adaptation**: Four density presets, aspect-ratio adaptation, multi-line lyrics, logical grid mode and advanced pixel mode, and 4-way rotation.
+- **Themes & Visual Effects**: macOS-style rounded corners and minimalist tiles, an offline terminal color palette, an independent light/dark UI theme for Studio, and cached frosted glass effects.
+- **Screen & Rendering Controls**: Manual/scheduled screen blanking, software brightness, and frame rate settings.
+  - **Note**: Software blanking renders a black frame, while the **LCD backlight remains on**.
+- **Rendering Pipeline Status**: Production rendering uses `tiny-skia`, `fontdue`, and CPU-based JPEG encoding. GPU acceleration, hardware JPEG encoding, desktop pets, and third-party push integrations are **not part of the production feature set**.
+
+## Agent Integration
+
+- Supports receiving **Codex / Claude Hook** events and installing hook configurations.
+- Supports reading local sessions from **Kimi / Cursor / DSH**.
+- When a user **explicitly clicks to install Hooks**, the existing client configuration is backed up and merged.
+- See [AGENT_HOOKS.md](AGENT_HOOKS.md) for full details.
+
+## Operating Modes & Platform Status
+
+### Three Operating Modes
+
+1. **Studio Native Window**: Runs inside a native desktop application window.
+2. **Web Server Mode**: Runs an authenticated local-only HTTP server accessed via a local browser.
+3. **`simple` Mode**: Background-only rendering and output without exposing an HTTP server.
+
+Closing the native window keeps the engine running in the background; the browser UI is opened explicitly via the menu.
+
+### Platform Verification Status
+
+- **macOS**: The Studio native host has been built and verified on macOS.
+- **Windows / Linux**: Driver code paths exist in the repository, but Studio and hardware functionality have **not been verified on physical Windows or Linux machines** in this release cycle.
+
+## Sensors, Media, Weather & Lyrics Details
+
+### Media & System Audio (macOS)
+
+- macOS media reading and system audio capture (process tap) require **macOS 14.2+**.
+- System audio capture requires appropriate OS permissions and must be explicitly enabled in the UI.
+
+### Weather
+
+- Uses **Open-Meteo** with access to multiple weather data sources and optional device geolocation.
+- **Native App**: After clicking to grant permission, background updates run on-demand at most once per hour.
+- **CLI / Browser Mode**: Performs a single one-shot geolocation lookup.
+
+### Lyrics
+
+- Reads the local Apple Music cache and multiple public sources, querying by track metadata.
+- Lyrics are **not queried** in simulated (`--demo`) mode.
+
+### Hardware Sensors
+
+- **New macOS Sensors**: Disk Data volume usage ratio, `en*` interface network throughput (`B/s`), HID/SMC temperatures and fan speeds, and `IOAccelerator` GPU utilization.
+- **Status States**: Supports `ok`, `unavailable`, and `stale` states; missing values display `--`.
+- **Windows / Linux**: These new sensors are currently interface stubs only on Windows and Linux.
+- **Simulated Data**: Demo/simulated data is explicitly labeled in the UI and output.
+
+## Build, Run & Verification
+
+All commands below are relative to the repository root.
+
+### 1. Prerequisites
+
+- **Common**: Rust `stable`, Node.js `22+`, `npm`.
+- **Linux**: `pkg-config`, `libudev-dev`, `libpulse-dev` (e.g., on Debian/Ubuntu: `sudo apt-get install pkg-config libudev-dev libpulse-dev`); USB permissions require the udev rule `99-trofeo-lcd.rules`.
+- **Windows**: MSVC toolchain (native Studio packaging has not been verified in this cycle).
+- **macOS**: Xcode Command Line Tools and **macOS 14.2+**.
+
+### 2. Build Frontend & Engine
+
+```bash
+npm --prefix studio-web ci
+npm --prefix studio-web run build
+cargo build --release --features studio --bin trofeo-studio
+```
+
+### 3. Safe Simulated Preview (No USB Output)
+
+Run with an isolated data directory in demo mode:
+```bash
+./target/release/trofeo-studio serve --data-dir .studio-demo --demo --no-usb
+```
+Open the full local authenticated URL printed in the terminal.
+
+> [!IMPORTANT]
+> `--demo` is strictly for simulated editing preview. Keep `--no-usb` enabled and do not click to switch to live/USB mode to take over an existing display output.
+
+### 4. Offline PNG Rendering
+
+```bash
+./target/release/trofeo-studio render --data-dir .studio-demo --demo --output lcd-demo.png
+```
+
+### 5. Local Production Use (Isolated Data Directory)
+
+```bash
+./target/release/trofeo-studio serve --data-dir .studio-local
+```
+Verify, save, and apply your layout in the UI, then explicitly enable USB output (and explicitly enable system audio if needed). By default, it only binds an authenticated server on `127.0.0.1` and does not listen publicly.
+
+### 6. Build macOS Native App
+
+```bash
+npm --prefix studio-app ci
+npm --prefix studio-app run build
+```
+Output bundle: `studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`.
+
+> The bundle uses local ad-hoc signing only. No claim is made of Apple notarization, App Store distribution, or GitHub Releases binary downloads.
+
+### 7. Frontend Development
+
+```bash
+npm --prefix studio-web run dev
+```
+Connects to the discovery file of an already-running engine; see [STUDIO_README.md](STUDIO_README.md) for details.
+
+### 8. Tests & Verification
+
+```bash
+npm --prefix studio-web test
+cargo test --features studio -- --test-threads=1
+```
+
+- Tests requiring physical hardware or network access are marked `ignored`.
+- Isolated API test (uses `target/release/trofeo-studio` by default in a temporary directory with USB disabled):
+```bash
+python3 scripts/test_studio_api.py
+```
+
+## Legacy Binaries & Related Documentation
+
+- The legacy `trofeo_lcd` and `trofeo_screen` binaries are retained.
+- Screen capture and virtual monitor setup for `trofeo_screen` are documented in [GUIDE_SECOND_MONITOR.md](GUIDE_SECOND_MONITOR.md).
+- **Warning**: Do not run multiple programs that output to the USB display at the same time.
+- Engineering & development usage: [STUDIO_README.md](STUDIO_README.md)
+- Agent Hook integration: [AGENT_HOOKS.md](AGENT_HOOKS.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
+
+## License & Acknowledgements
+
+- Licensed under **GPL-3.0-or-later**; see [LICENSE](LICENSE) in the repository root.
+- **Upstream & Protocol Attribution**:
+  - Upstream driver: [sukualam/trofeo-lcd](https://github.com/sukualam/trofeo-lcd)
+  - Protocol reverse engineering: [Lexonight1/thermalright-trcc-linux](https://github.com/Lexonight1/thermalright-trcc-linux)
+- **Acknowledgements**: MacTR, apple_sensors, tiny-skia, fontdue, mlua, MediaRemoteAdapter, MiSans, and NotoSC. Third-party asset licenses are detailed in [NOTICE.md](NOTICE.md) and the respective asset directories.

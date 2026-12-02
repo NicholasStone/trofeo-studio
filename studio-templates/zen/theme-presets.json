@@ -1,0 +1,7 @@
+[
+  {"id":"macos-night","name":"macOS · 静谧蓝","palette":"macos-dark","style":"macos"},
+  {"id":"macos-day","name":"macOS · 明亮桌面","palette":"macos-light","style":"macos"},
+  {"id":"nord","name":"Nord · 北境","palette":"nord","style":"macos"},
+  {"id":"catppuccin","name":"Catppuccin · Mocha","palette":"catppuccin-mocha","style":"macos"},
+  {"id":"metro","name":"简约磁贴 · 统一底色","palette":"dracula","style":"metro"}
+]

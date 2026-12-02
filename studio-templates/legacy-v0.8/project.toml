@@ -1,0 +1,104 @@
+schema_version = 1
+name = "Zen · 静谧蓝"
+
+[canvas]
+width = 1920
+height = 462
+background = "#0A0A0C"
+
+[canvas.grid]
+enabled = true
+size = 20
+
+[render]
+active_fps = 12
+idle_fps = 2
+jpeg_quality = 88
+
+# 可以在 Studio 中拖动这些组件，也可以手动编辑本文件。
+[[components]]
+id = "cpu-main"
+component = "cpu.card"
+x = 20
+y = 20
+width = 400
+height = 360
+[components.props]
+title = "CPU"
+accent = "#7AC6FF"
+[components.bindings]
+usage = "system.cpu.usage_percent"
+cores = "system.cpu.cores"
+
+[[components]]
+id = "kimi-main"
+component = "agent.card"
+x = 440
+y = 20
+width = 460
+height = 360
+[components.props]
+title = "KIMI"
+provider = "Kimi"
+accent = "#7AC6FF"
+[components.bindings]
+status = "agents.kimi.status"
+detail = "agents.kimi.detail"
+stats = "agents.kimi.stats"
+agents = "@default"
+
+[[components]]
+id = "other-agent"
+component = "agent.card"
+x = 920
+y = 20
+width = 380
+height = 360
+[components.props]
+title = "其他 AGENT"
+provider = "自动"
+accent = "#A6B7CA"
+[components.bindings]
+status = "processes.chatgpt.status"
+detail = "processes.dsh.status"
+agents = "@default"
+
+[[components]]
+id = "memory-main"
+component = "memory.card"
+x = 1320
+y = 20
+width = 260
+height = 360
+[components.props]
+accent = "#7AC6FF"
+[components.bindings]
+percent = "system.memory.percent"
+used = "system.memory.used_gb"
+total = "system.memory.total_gb"
+
+[[components]]
+id = "clock-main"
+component = "clock.card"
+x = 1600
+y = 20
+width = 300
+height = 360
+[components.props]
+accent = "#E8E8EC"
+[components.bindings]
+time = "clock.time"
+date = "clock.date"
+seconds = "clock.seconds"
+
+[[components]]
+id = "audio-main"
+component = "audio.spectrum"
+x = 20
+y = 400
+width = 1880
+height = 60
+[components.props]
+accent = "#7AC6FF"
+[components.bindings]
+bars = "audio.spectrum"

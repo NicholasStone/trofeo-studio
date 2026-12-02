@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>NSAudioCaptureUsageDescription</key><string>Trofeo Studio 使用系统播放的声音生成副屏音频频谱。不会保存或上传音频。</string>
+<key>NSLocationUsageDescription</key><string>由你开启后，后台每小时单次获取位置，用于当地天气与城市区县名称；简洁模式也可更新。可随时关闭并清除；拒绝时按系统时区回退。</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>

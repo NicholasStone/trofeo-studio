@@ -1,6 +1,6 @@
 # trofeo_lcd
 
-**Bahasa Indonesia** · [English](./README.md)
+**Bahasa Indonesia** · [简体中文](./README.md) · [English](./README.en.md)
 
 **Alternatif ringan dan open-source untuk software resmi Thermalright TRCC.**
 Visualizer audio + monitor info sistem untuk layar **Thermalright Trofeo

@@ -165,16 +165,33 @@ struct InputFormat {
 /// Loop utama: pasangkan tap ke default output device, stream ke `ring`, dan
 /// bangun ulang kalau device berganti atau capture mati di tengah jalan.
 pub fn run(ring: SharedRing) -> anyhow::Result<()> {
+    run_with_shutdown(
+        ring,
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        Arc::new(std::sync::Mutex::new(String::new())),
+    )
+}
+
+pub fn run_with_shutdown(
+    ring: SharedRing,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    status: Arc<std::sync::Mutex<String>>,
+) -> anyhow::Result<()> {
     let mut reported: Option<String> = None;
 
-    loop {
+    while !stop.load(Ordering::Relaxed) {
         let host = cpal::default_host();
         let Some(dev) = host.default_output_device() else {
             if reported.is_none() {
                 eprintln!("Loopback audio: tidak ada perangkat output, menunggu...");
                 reported = Some(String::new());
             }
-            std::thread::sleep(WATCH_INTERVAL);
+            for _ in 0..20 {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
             continue;
         };
 
@@ -189,11 +206,18 @@ pub fn run(ring: SharedRing) -> anyhow::Result<()> {
             reported = Some(uid.clone());
         }
 
-        if let Err(e) = capture(&uid, &name, &ring) {
+        if let Err(e) = capture(&uid, &name, &ring, &stop, &status) {
+            *status.lock().unwrap() = format!("采集失败（请检查音频授权）：{e:#}");
             eprintln!("Loopback audio gagal: {e:#}");
         }
-        std::thread::sleep(WATCH_INTERVAL);
+        for _ in 0..20 {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
+    Ok(())
 }
 
 /// Satu sesi capture: tap -> aggregate -> IOProc -> stream.
@@ -201,25 +225,42 @@ pub fn run(ring: SharedRing) -> anyhow::Result<()> {
 /// Selesai (Ok) kalau default output berubah atau device dicabut, supaya
 /// pemanggil bisa memasang ulang tap. Error fatal lain dikembalikan ke
 /// pemanggil untuk dilaporkan.
-fn capture(device_uid: &str, device_name: &str, ring: &SharedRing) -> anyhow::Result<()> {
+fn capture(
+    device_uid: &str,
+    device_name: &str,
+    ring: &SharedRing,
+    stop: &std::sync::atomic::AtomicBool,
+    status: &std::sync::Mutex<String>,
+) -> anyhow::Result<()> {
     let (tap_id, tap_uid) = create_tap(device_uid)?;
-    let agg_id = create_aggregate(&tap_uid)?;
-
-    let fmt = read_input_format(agg_id)?;
-    anyhow::ensure!(
-        fmt.is_float,
-        "format dari tap bukan Float32 — belum didukung"
-    );
-    anyhow::ensure!(
-        fmt.channels >= 1 && fmt.channels <= 8,
-        "jumlah channel tidak masuk akal: {}",
-        fmt.channels
-    );
-    anyhow::ensure!(
-        fmt.sample_rate >= 8_000.0 && fmt.sample_rate <= 384_000.0,
-        "sample rate tidak masukinals: {}",
-        fmt.sample_rate
-    );
+    let agg_id = match create_aggregate(&tap_uid) {
+        Ok(id) => id,
+        Err(e) => {
+            unsafe {
+                AudioHardwareDestroyProcessTap(tap_id);
+            }
+            return Err(e);
+        }
+    };
+    let fmt = match read_input_format(agg_id) {
+        Ok(fmt) => fmt,
+        Err(e) => {
+            cleanup(tap_id, agg_id, None);
+            return Err(e);
+        }
+    };
+    if !fmt.is_float
+        || !(1..=8).contains(&fmt.channels)
+        || !(8_000.0..=384_000.0).contains(&fmt.sample_rate)
+    {
+        cleanup(tap_id, agg_id, None);
+        anyhow::bail!(
+            "Unsupported audio format: {} Hz / {} channels / float={}",
+            fmt.sample_rate,
+            fmt.channels,
+            fmt.is_float
+        );
+    }
 
     println!(
         "Loopback audio aktif: {} Hz / {} ch -> resample ke {} Hz",
@@ -263,6 +304,7 @@ fn capture(device_uid: &str, device_name: &str, ring: &SharedRing) -> anyhow::Re
         proc_id,
         _ctx: Arc::clone(&ctx),
     };
+    *status.lock().unwrap() = "采集中".into();
 
     let mut resampler = Resampler::new(fmt.sample_rate, SAMPLE_RATE as f64);
     let mut last_watch = Instant::now();
@@ -272,6 +314,10 @@ fn capture(device_uid: &str, device_name: &str, ring: &SharedRing) -> anyhow::Re
     let mut done = Vec::with_capacity(4096);
 
     loop {
+        if stop.load(Ordering::Relaxed) {
+            drop(session);
+            return Ok(());
+        }
         // Kumpulkan semua sample yang tersedia, lalu resample sekali jalan.
         mono.clear();
         while let Some(s) = ctx.ring.pop() {
@@ -758,9 +804,7 @@ mod tests {
         // 1 detik sine 1 kHz pada 48 kHz.
         let n = in_rate as usize;
         let input: Vec<f32> = (0..n)
-            .map(|i| {
-                (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / in_rate).sin() as f32
-            })
+            .map(|i| (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / in_rate).sin() as f32)
             .collect();
 
         let mut out = Vec::new();

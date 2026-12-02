@@ -1,136 +1,181 @@
-# trofeo_lcd
+[简体中文](README.md) | [English](README.en.md) | [Bahasa Indonesia](README.id.md)
 
-**English** · [Bahasa Indonesia](./README.id.md)
+> **说明：** `README.id.md` 为保留的上游驱动文档，尚未涵盖 Trofeo Studio 新功能。
 
-**A lightweight, open-source alternative to the official Thermalright TRCC
-software.** Audio visualizer + system info monitor for the
-**Thermalright Trofeo Vision 9.16 LCD** (USB `0416:5408`, "LY" protocol).
-The driver was rewritten byte-for-byte from
-[thermalright-trcc-linux](https://github.com/Lexonight1/thermalright-trcc-linux).
+# Trofeo Studio
 
-The **default view is a grid dashboard** that packs everything into panels
-at a glance — CPU, GPU, RAM, network & disk activity, date/time/volume and
-a now-playing visualizer. It fills the screen in either orientation:
+**本项目 100% 由 AI 编写，未经过人工代码审查（review）。**
 
-**Landscape** (`--rotate 0` or `180`, 1920×462):
+**版本：** `0.11.0` ｜ **许可证：** `GPL-3.0-or-later`
 
-![Grid dashboard — landscape](img/new_landscape.png)
 
-**Portrait** (`--rotate 90` or `270`, 462×1920):
+---
 
-![Grid dashboard — portrait](img/new_portrait.png)
+## 项目简介
 
-Pass **`--classic`** to use the old adaptive views instead — the display
-**adapts automatically to what your computer is doing**, no manual
-switching needed:
+**Trofeo Studio** 是面向 **利民（Thermalright）Trofeo Vision 9.16 LCD 副屏** 的跨平台 Rust 驱动与可视化布局编辑器。
 
-**Idle** — audio is quiet, so the EQ bars are low and the top bar shows
-system info: CPU usage & real-time frequency, RAM, uptime, clock and date.
+- **设备与协议**：基于 USB `0416:5408` 与 **LY 协议** 通信，目标分辨率 `1920×462`。
+- **渲染与传输链路**：图像渲染 → JPEG 编码 → USB 传输。
+- **设备定位**：该副屏通过专用 USB 协议接收图像帧，**不是系统识别的 HDMI 显示器**。
 
-![Idle — EQ idle & system info](img/idle.png)
+## 界面预览（模拟数据）
 
-**Media** — a song is playing: the stripes follow the music, and the top bar
-shows the now-playing track (title/artist/album from the media controls).
+以下截图均基于 `--demo` 模拟数据生成，仅用于展示编辑器界面与渲染效果：
 
-![Media — now playing](img/media.png)
+| Trofeo Studio 编辑器（模拟数据） | 模拟 LCD 输出画面 |
+| --- | --- |
+| ![Trofeo Studio 编辑器模拟截图](docs/screenshots/studio-demo.png) | ![模拟 LCD 画面](docs/screenshots/lcd-demo.png) |
 
-**Gaming** — a game is in the foreground: game info is detected and the
-system status (CPU/GPU/RAM/temp) stays readable while playing.
+## 核心功能
 
-![Gaming — foreground game info](img/gaming.png)
+### 可视化编辑与组件系统
 
-## Features
+- **编辑画布**：基于 Vue 与 Konva 的可视化画布，支持**草稿 / 保存 / 应用**工作流。
+- **Lua 组件与数据绑定**：内置并支持 Lua 组件与动态数据绑定。
+- **内置组件类型**：CPU、内存、时钟、表盘、月历、天气、音乐、歌词、Agent 状态、音频频谱、自定义图文。
 
-- **Grid dashboard** (default): panels for CPU, GPU, RAM, network/disk
-  activity, date/time/volume and now-playing, in landscape or portrait
-  (`--rotate`).
-- EQ bars (48) from currently playing audio (WASAPI loopback on Windows,
-  PulseAudio/PipeWire on Linux, Core Audio process tap on macOS), colored
-  green→yellow→red.
-- Optional **background image** (`--background`), with the text color picked
-  per line to stay readable on light photos.
-- System info: CPU %, real-time CPU frequency, RAM, uptime, clock & date.
-- Can also drive a **DeepCool** display (sends CPU data over HID).
-- **Second monitor mode** (`trofeo_screen`): the LCD becomes a real second
-  monitor.
-- Sync EQ bar color with an **OpenRGB** device.
-- Adaptive FPS: drops to idle when silent → saves CPU.
+### 布局、主题与显示控制
 
-## Usage
+- **布局与适配**：支持四档密度切换、宽高比自适应、歌词多行显示、逻辑网格与像素进阶模式、四向旋转。
+- **视觉主题与效果**：提供 macOS 圆角与简约磁贴风格、离线终端色板、独立于画面主题的 Studio 亮/暗 UI 切换，以及缓存毛玻璃效果。
+- **屏幕与渲染控制**：支持手动/定时黑屏、软件亮度调节与帧率设置。
+  - **注意**：软件黑屏仅输出纯黑画面，**屏幕背光依然保持开启**。
+- **渲染管线现状**：当前正式渲染管线仍为 `tiny-skia` / `fontdue` / CPU JPEG 编码。GPU 加速、硬件 JPEG、桌宠及第三方 push 接入均**未进入正式功能**。
+
+## Agent 集成
+
+- 支持接收 **Codex / Claude Hook** 事件，并提供客户端 Hook 配置安装功能。
+- 支持读取 **Kimi / Cursor / DSH** 的本地会话状态。
+- 当用户在界面中**主动点击安装 Hook** 时，程序会自动备份并合并现有客户端配置。
+- 详细说明请参阅 [AGENT_HOOKS.md](AGENT_HOOKS.md)。
+
+## 运行模式与平台状态
+
+### 三种运行模式
+
+1. **Studio 原生窗口模式**：通过桌面原生窗口运行。
+2. **Web Server 模式**：启动仅监听本机的 HTTP 认证服务，通过浏览器使用。
+3. **`simple` 模式**：仅后台渲染与输出，不开放 HTTP 服务。
+
+关闭原生窗口后后台引擎会继续运行；浏览器界面需由用户主动从菜单打开。
+
+### 平台验证状态
+
+- **macOS**：Studio 原生宿主已在 macOS 上完成构建验证。
+- **Windows / Linux**：代码仓库中包含对应的驱动路径，但 Studio 与硬件功能**未在本轮进行实机验证**。
+
+## 传感器、媒体、天气与歌词说明
+
+### 媒体与系统音频（macOS）
+
+- macOS 媒体信息读取与系统音频（process tap）要求 **macOS 14.2+**。
+- 系统音频采集需要授予相应系统权限，且必须在 UI 中显式开启。
+
+### 天气
+
+- 通过 **Open-Meteo** 接入多气象源，提供可选的设备定位。
+- **原生 App**：用户点击授权后，支持在后台按需每小时单次更新。
+- **CLI / 浏览器模式**：仅进行单次定位。
+
+### 歌词
+
+- 读取本地 Apple Music 缓存及多个公开歌词来源，按曲目元数据查询。
+- 模拟模式（`--demo`）下**不查询歌词**。
+
+### 硬件传感器
+
+- **macOS 新增传感器**：硬盘 Data 卷使用比例、`en*` 网络接口实时速率（B/s）、HID/SMC 温度与风扇转速、`IOAccelerator` GPU 占用。
+- **状态标识**：传感器数据支持 `ok` / `unavailable` / `stale` 状态，数据缺失时显示 `--`。
+- **Windows / Linux**：这批新传感器在 Windows 与 Linux 上当前仅包含接口骨架。
+- **模拟数据**：使用模拟模式时，界面与输出中的模拟数据会明确标注。
+
+## 构建、运行与验证
+
+以下命令均在仓库根目录下执行。
+
+### 1. 环境依赖
+
+- **通用工具**：Rust `stable`、Node.js `22+`、`npm`。
+- **Linux**：需安装 `pkg-config`、`libudev-dev`、`libpulse-dev`（以 Debian/Ubuntu 为例可执行 `sudo apt-get install pkg-config libudev-dev libpulse-dev`）；USB 设备权限需配置 udev 规则 `99-trofeo-lcd.rules`。
+- **Windows**：使用 MSVC 工具链（本轮未验证原生 Studio 打包）。
+- **macOS**：需要 Xcode Command Line Tools 以及 **macOS 14.2+**。
+
+### 2. 构建前端与引擎
 
 ```bash
-cargo build --release
-./target/release/trofeo_lcd      # Windows: .\target\release\trofeo_lcd.exe
+npm --prefix studio-web ci
+npm --prefix studio-web run build
+cargo build --release --features studio --bin trofeo-studio
 ```
 
-**Windows** — to read AMD CPU temp/power, install
-[PawnIO](https://github.com/namazso/PawnIO) and run as Administrator.
+### 3. 安全的模拟预览（不操作 USB）
 
-**Linux** — needs `pkg-config` + PulseAudio headers to build, and
-`playerctl` for song titles. For USB access without `sudo`, install
-`99-trofeo-lcd.rules` (see the file's contents).
+使用独立的数据目录运行模拟模式：
+```bash
+./target/release/trofeo-studio serve --data-dir .studio-demo --demo --no-usb
+```
+运行后打开终端输出的完整本机认证链接。
 
-**macOS** — no extra install needed: system audio comes from a Core Audio
-process tap (native since 14.2, no virtual driver and no permission prompt).
-Run as `root` only if you want CPU power + real-time frequency; without it
-those two fields show `N/A` and everything else works.
+> [!IMPORTANT]
+> `--demo` 仅用于模拟编辑预览，请保持 `--no-usb`，不要在界面中点击切换至实时/USB 模式去接管已有屏幕输出。
 
-## Main options
-
-| Option | Purpose | Default |
-|---|---|---|
-| `--idle-fps` / `--active-fps` | FPS when idle / has sound | `2` / `15` |
-| `--background <PATH>` | Show a PNG/BMP/JPEG image behind the text (cropped to fit) | off |
-| `--background-dim <0-100>` | Darken that image once at load so the text stays readable — free, no per-frame cost | `15` |
-| `--rotate <DEG>` | Rotate the screen: 0, 90, 180 or 270 | `0` |
-| `--classic` | Use the classic adaptive views (EQ bars / idle clock / game dashboard) instead of the grid dashboard | grid dashboard |
-| `--no-deepcool` | Turn off DeepCool integration | enabled |
-| `--deepcool-update-ms` | DeepCool send interval (100–2000 ms) | `1000` |
-| `--openrgb-device <NAME>` | Sync color with an OpenRGB device | disabled |
-| `--hide-console` | Hide the console window (Windows) | disabled |
-| `-k, --screenshot-key` | Global hotkey to save the current LCD frame as a screenshot — **lossless PNG** (deflate-compressed, so still pixel-perfect; a flat screen ~10 KB instead of 2.6 MB raw) (f1-f12, printscreen) | off |
-
-## Second monitor mode
-
-Run **`trofeo_screen`** (instead of `trofeo_lcd` — they share the LCD, so
-don't run them together):
+### 4. 离线生成 PNG 渲染图
 
 ```bash
-./target/release/trofeo_screen --list-displays    # list monitors
-./target/release/trofeo_screen                    # stream to LCD
+./target/release/trofeo-studio render --data-dir .studio-demo --demo --output lcd-demo.png
 ```
 
-Requires a *Virtual Display Driver* (VDD) at 1920×462 — see
-**[GUIDE_SECOND_MONITOR.md](./GUIDE_SECOND_MONITOR.md)**.
+### 5. 实际使用（独立数据目录）
 
-## Structure
+```bash
+./target/release/trofeo-studio serve --data-dir .studio-local
+```
+启动后在 UI 中完成验证、保存并应用布局，然后主动开启 USB 输出（如需频谱可显式开启系统音频）。默认仅监听 `127.0.0.1` 本机认证服务，不对外公开监听。
 
-- `src/lib.rs` — USB driver: handshake, chunking, JPEG encode, `Framebuffer`.
-- `src/audio.rs` — audio capture (WASAPI / PulseAudio-PipeWire / Core Audio tap).
-- `src/cpu_sensor.rs`, `src/cpu_freq.rs` — CPU temp/power & frequency.
-- `src/deepcool/` — DeepCool display drivers (HID).
-- `src/dxgi_capture.rs` + `src/bin/screen.rs` — second monitor mode.
-- `src/main.rs` — main loop: audio → FFT → EQ bars → send to screen.
-- `src/background.rs` — background image decode, dimming & text contrast.
-- `src/jpeg_decode.rs` — JPEG decoder (baseline + progressive), written from
-  scratch to avoid pulling in the `image` crate.
-- `src/audio_macos.rs`, `src/smc_macos.rs`, `src/amd_pm_macos.rs`,
-  `src/amd_gpu_macos.rs` — macOS backends (see `src/media.rs` & `src/netdisk.rs`
-  for the volume and network/disk paths).
+### 6. 构建 macOS 原生应用
 
-## Performance
+```bash
+npm --prefix studio-app ci
+npm --prefix studio-app run build
+```
+构建产物位于：`studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`。
 
-Measured on a Windows PC (12 logical processors), running `trofeo_lcd` at
-default settings (idle FPS 2 / active 15, DeepCool enabled):
+> 当前仅使用本地 ad-hoc 签名，**不宣称**已通过 Apple 公证（Notarization）、上架 App Store 或提供 GitHub Release 预编译下载。
 
-| Metric | Measured |
-|---|---|
-| RAM | ~13 MB working set (stable, no growth) |
+### 7. 前端开发模式
 
-It stays this light thanks to adaptive FPS (JPEG encode + USB transfer only
-happen while there is audio) and the CPU optimizations in `src/main.rs` /
-`src/lib.rs`.
+```bash
+npm --prefix studio-web run dev
+```
+开发服务器会连接已运行引擎生成的发现文件，详见 [STUDIO_README.md](STUDIO_README.md)。
 
-## License
+### 8. 测试与验证
 
-GPL-3.0-or-later (follows the referenced upstream project).
+```bash
+npm --prefix studio-web test
+cargo test --features studio -- --test-threads=1
+```
+
+- 依赖真实硬件或联网的测试默认标记为 `ignored`。
+- 隔离 API 测试（默认调用 `target/release/trofeo-studio` 并使用禁 USB 的临时目录）：
+```bash
+python3 scripts/test_studio_api.py
+```
+
+## 保留程序与相关文档
+
+- 仓库保留了旧版 `trofeo_lcd` 与 `trofeo_screen` 程序。
+- `trofeo_screen` 的屏幕采集与虚拟显示器配置指南见 [GUIDE_SECOND_MONITOR.md](GUIDE_SECOND_MONITOR.md)。
+- **警告**：请勿同时启动多个向 USB 副屏输出画面的程序。
+- 工程与开发详情：[STUDIO_README.md](STUDIO_README.md)
+- Agent Hook 接入说明：[AGENT_HOOKS.md](AGENT_HOOKS.md)
+- 版本更新记录：[CHANGELOG.md](CHANGELOG.md)
+
+## 许可证与致谢
+
+- 本项目采用 **GPL-3.0-or-later** 许可证发布，完整条款见根目录 [LICENSE](LICENSE)。
+- **上游与协议参考**：
+  - 上游驱动项目：[sukualam/trofeo-lcd](https://github.com/sukualam/trofeo-lcd)
+  - 协议逆向参考：[Lexonight1/thermalright-trcc-linux](https://github.com/Lexonight1/thermalright-trcc-linux)
+- **致谢项目与资源**：MacTR、apple_sensors、tiny-skia、fontdue、mlua、MediaRemoteAdapter、MiSans、NotoSC。第三方组件与字体资源的各自许可说明见 [NOTICE.md](NOTICE.md) 及对应资源目录。
