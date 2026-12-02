@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watchEffect } from "vue";
+import ExternalPanel from "./ExternalPanel.vue";
 import CanvasEditor from "./CanvasEditor.vue";
 import { version as appVersion } from "../package.json";
 import CodeEditor from "./CodeEditor.vue";
@@ -58,6 +59,46 @@ const state = ref<any>(null),
   revision = ref(0),
   source = ref(""),
   scripts = ref<Record<string, string>>({});
+const sceneBusy=ref(false), rulesOpen=ref(false);
+const rulesDraft=ref<any[]>([]), dwellDraft=ref(5);
+const playbackSource:Record<string,string>={default:'默认',manual:'手动',automatic:'自动',temporary:'临时'};
+const sceneName=(id:string)=>state.value?.applied_scenes?.find((e:any)=>e.id===id)?.name || id || '尚未应用';
+async function sceneAction(action:string,id='',extra:Record<string,unknown>={}) {
+  if(sceneBusy.value)return;
+  sceneBusy.value=true;
+  await flushCode().then(async()=>{
+    await api('scenes','POST',{revision:revision.value,action,id,...extra});
+    hydrate(await api('project'));
+    if(live.value)toggleLive();
+    selected.value=null;selection.value=[];
+  }).catch(fail).finally(()=>{sceneBusy.value=false;});
+}
+function moveScene(id:string,delta:number) {
+  const order:string[]=state.value.scenes.scenes.map((s:any)=>s.id);
+  const i=order.indexOf(id),j=i+delta;if(j<0||j>=order.length)return;
+  [order[i],order[j]]=[order[j],order[i]];
+  sceneAction('reorder','',{order});
+}
+async function playScene(id?:string) {
+  await api('playback','POST',{scene:id??null,hold:id!==undefined}).then(poll).catch(fail);
+}
+function openRules() {
+  rulesDraft.value=clone(state.value.scenes.rules);
+  dwellDraft.value=state.value.scenes.minimum_dwell_seconds;rulesOpen.value=true;
+}
+function newRule() {
+  if(!state.value.applied_scenes.length){toast('请先应用项目');return;}
+  rulesDraft.value.push({id:'rule-'+Date.now().toString(36),enabled:true,target:state.value.applied_scenes[0].id,priority:0,trigger:{kind:'time',start_minute:480,end_minute:1380},temporary_seconds:null});
+}
+function ruleKind(rule:any,kind:string) {
+  rule.trigger=kind==='time'?{kind,start_minute:480,end_minute:1380}:kind==='media'?{kind,state:'playing'}:{kind,provider:'codex',state:'busy'};rule.temporary_seconds=null;
+}
+async function saveRules() {
+  await flushCode().then(async()=>{
+    await api('rules','PUT',{revision:revision.value,rules:rulesDraft.value,minimum_dwell_seconds:dwellDraft.value});
+    hydrate(await api('project'));rulesOpen.value=false;toast('规则已写入草稿，应用项目后生效');
+  }).catch(fail);
+}
 const selected = ref<string | null>(null),
   leftTab = ref("components"),
   rightTab = ref("design"),
@@ -66,6 +107,16 @@ const selected = ref<string | null>(null),
   scriptFile = ref("cpu.lua");
 const selection = ref<string[]>([]);
 const sourceCatalog = ref<any[]>([]);
+const externalOpen=ref(false);
+async function refreshSources(){sourceCatalog.value=await api('sources');}
+async function bindExternal(key:string){
+ await refreshSources();
+ const source=sourceCatalog.value.find(s=>s.key===key);
+ const input=Object.entries(meta.value?.inputs||{}).find(([,v]:any)=>v.type===source?.type&&(!v.unit||v.unit===source.unit));
+ if(!current.value||!input){toast('请选择有兼容输入的组件');return;}
+ binding(input[0],key);externalOpen.value=false;
+}
+
 const uiSettings=computed<UiSettings>(()=>state.value?.ui||defaultUi);
 const projectPalette = computed(() => palettes.find(p => p.id === scene.value?.theme?.palette));
 watchEffect(()=>{
@@ -97,6 +148,14 @@ const panelDraft = ref({
   adaptive_refresh: true,
 });
 const panelValidation = computed(() => panelError(panelDraft.value));
+const accelerationOpen = ref(false), accelerationBusy = ref(false);
+const healthLabels: Record<string, string> = {ok: '正常', degraded: '降级', unavailable: '不可用'};
+async function setAcceleration(key: 'encoding' | 'gpu', value: string) {
+  accelerationBusy.value = true;
+  await api('acceleration', 'PUT', {...state.value.acceleration.settings, [key]: value})
+    .then(poll).catch(fail);
+  accelerationBusy.value = false;
+}
 const hookOpen = ref(false), hookBusy = ref(false), hookProvider = ref("codex"), hookConfig = ref<any>(null);
 const hookInstallResult = ref<any>(null), hookInstallError = ref(""), hookInstalling = ref(false);
 async function loadHookConfig() {
@@ -528,6 +587,10 @@ function restoreBindings() {
 }
 function bindingValue(key: string, input: any) {
   const path = bindingSource(current.value?.bindings[key], input);
+  if(path.startsWith("external.")) {
+    const status=state.value?.data[path+".status"]||"unavailable";
+    return `${({ok:"正常",stale:"已过期",unavailable:"不可用"} as Record<string,string>)[status]||status} · ${path} · ${JSON.stringify(state.value?.data[path]??null).slice(0,80)}`;
+  }
   if (input.type === "image")
     return state.value?.data[path] ? "封面已读取" : "暂无封面";
   return !path
@@ -1062,6 +1125,38 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
+    <div v-if="state && !runtimeStopped" class="scene-status" aria-label="场景播放状态">
+      <span>预览：{{ state.scenes.scenes.find((s:any)=>s.id===state.scenes.preview)?.name }}</span>
+      <span>LCD：{{ sceneName(state.playback.current) }} · {{ playbackSource[state.playback.source] || '默认' }}</span>
+      <span>{{ state.playback.manual_hold ? '手动保持' : '自动规则可用' }}</span>
+      <button @click="playScene()">恢复自动</button><button @click="openRules">自动切换规则</button>
+    </div>
+    <div v-if="rulesOpen" class="rules-overlay" @click.self="rulesOpen=false">
+      <section class="rules-dialog" role="dialog" aria-label="自动切换规则">
+        <h2>自动切换规则</h2>
+        <p>规则随整个项目保存与应用。优先级越大越优先，同级按顺序；完成事件仅处理一次。</p>
+        <label>最短停留（秒） <input aria-label="最短停留" type="number" min="1" max="300" v-model.number="dwellDraft" /></label>
+        <article v-for="(rule,index) in rulesDraft" :key="rule.id" class="rule-row" :data-rule-id="rule.id">
+          <label><input type="checkbox" v-model="rule.enabled" />启用</label>
+          <select aria-label="规则触发来源" :value="rule.trigger.kind" @change="ruleKind(rule,($event.target as HTMLSelectElement).value)"><option value="time">时间段</option><option value="media">媒体状态</option><option value="agent">Agent 状态</option></select>
+          <template v-if="rule.trigger.kind==='time'">
+            <input aria-label="规则开始时间" type="time" :value="minuteToTime(rule.trigger.start_minute)" @change="rule.trigger.start_minute=timeToMinute(($event.target as HTMLInputElement).value)" />
+            <input aria-label="规则结束时间" type="time" :value="minuteToTime(rule.trigger.end_minute)" @change="rule.trigger.end_minute=timeToMinute(($event.target as HTMLInputElement).value)" />
+          </template>
+          <select v-if="rule.trigger.kind==='agent'" aria-label="Agent provider" v-model="rule.trigger.provider"><option v-for="p in ['codex','claude','kimi','cursor','dsh']" :value="p">{{p}}</option></select>
+          <select v-if="rule.trigger.kind==='media'" aria-label="媒体规则状态" v-model="rule.trigger.state"><option value="playing">播放</option><option value="paused">暂停</option><option value="stopped">停止</option></select>
+          <select v-if="rule.trigger.kind==='agent'" aria-label="Agent 规则状态" v-model="rule.trigger.state" @change="rule.temporary_seconds=null"><option v-for="[value,label] in [['busy','忙碌'],['waiting_approval','等待授权'],['waiting_input','等待输入'],['completed','完成'],['error','错误'],['offline','离线']]" :value="value">{{label}}</option></select>
+          <select aria-label="规则目标场景" v-model="rule.target"><option v-for="entry in state.applied_scenes" :value="entry.id">{{entry.name}}</option></select>
+          <label>优先级 <input aria-label="规则优先级" type="number" v-model.number="rule.priority" /></label>
+          <label v-if="rule.trigger.kind==='agent'&&rule.trigger.state==='completed'">临时显示 <select aria-label="完成事件时长" v-model="rule.temporary_seconds"><option :value="null">持续</option><option v-for="ttl in [5,10,30,60,120,300]" :value="ttl">{{ttl}} 秒</option></select></label>
+          <button @click="rulesDraft.splice(index-1,2,rule,rulesDraft[index-1])" :disabled="index===0" aria-label="规则向前排序">上移</button>
+          <button @click="rulesDraft.splice(index,2,rulesDraft[index+1],rule)" :disabled="index===rulesDraft.length-1" aria-label="规则下移">↓</button>
+          <button @click="rulesDraft.splice(index,1)">删除规则</button>
+          <small>运行状态：{{state.playback.reasons[rule.id] || '尚未应用或尚未评估'}}</small>
+        </article>
+        <div class="scene-actions"><button @click="newRule">新增规则</button><button @click="saveRules">保存规则到草稿</button><button @click="rulesOpen=false">关闭规则</button></div>
+      </section>
+    </div>
     <div v-if="runtimeStopped" class="runtime-sleep">
       <h2>简洁模式正在运行</h2>
       <p>USB 继续播放，Web 服务与 Studio 窗口已关闭。可以关闭此浏览器标签页。</p>
@@ -1084,6 +1179,7 @@ onBeforeUnmount(() => {
         <nav class="side-tabs">
           <button
             v-for="[key, label] in [
+              ['scenes', '场景'],
               ['components', '组件'],
               ['layers', '图层'],
               ['assets', '资源'],
@@ -1094,6 +1190,25 @@ onBeforeUnmount(() => {
             {{ label }}
           </button>
         </nav>
+        <div v-if="leftTab === 'scenes'" class="sidebar-content scene-list">
+          <div class="section-label">项目场景</div>
+          <p class="muted small">预览编辑草稿；切换到 LCD 仅播放已应用版本。</p>
+          <button @click="sceneAction('new')" :disabled="sceneBusy" aria-label="新建场景">＋ 新建场景</button>
+          <article v-for="(entry,index) in state.scenes.scenes" :key="entry.id" :data-scene-id="entry.id" :class="{chosen:entry.id===state.scenes.preview}">
+            <input :aria-label="'场景名称 '+entry.id" :value="entry.name" @change="sceneAction('rename',entry.id,{name:($event.target as HTMLInputElement).value})" :disabled="sceneBusy" />
+            <small>{{ entry.id===state.scenes.default ? '默认场景 · ' : '' }}{{ entry.id===state.scenes.preview ? '正在预览' : '' }}</small>
+            <div class="scene-actions">
+              <button @click="sceneAction('preview',entry.id)" :disabled="sceneBusy">预览</button>
+              <button @click="playScene(entry.id)" :disabled="!state.applied_scenes.some((s:any)=>s.id===entry.id)">切换到 LCD</button>
+              <button @click="sceneAction('copy',entry.id,{name:entry.name+' 副本'})" :disabled="sceneBusy">复制</button>
+              <button @click="sceneAction('default',entry.id)" :disabled="sceneBusy||entry.id===state.scenes.default">设为默认</button>
+              <button @click="moveScene(entry.id,-1)" :disabled="sceneBusy||index===0" aria-label="场景上移">↑</button>
+              <button @click="moveScene(entry.id,1)" :disabled="sceneBusy||index===state.scenes.scenes.length-1" aria-label="场景下移">↓</button>
+              <button @click="sceneAction('delete',entry.id)" :disabled="sceneBusy||state.scenes.scenes.length===1">删除</button>
+            </div>
+          </article>
+          <button @click="openRules">自动切换规则</button>
+        </div>
         <div v-if="leftTab === 'components'" class="sidebar-content">
           <div class="section-label">组件库 <span>LUA COMPONENTS</span></div>
           <p class="muted small">点击添加到画布，自由组合。</p>
@@ -1130,6 +1245,7 @@ onBeforeUnmount(() => {
             ＋ 新建 Lua 组件
           </button>
           <button class="new-component" @click="openHookSetup">Agent 接入</button>
+          <button class="new-component" @click="externalOpen=true">第三方数据</button>
           <div class="sidebar-bottom">
             <div class="section-label">项目</div>
             <button @click="newProject(false)">↻ 打开 Zen 模板</button
@@ -1429,6 +1545,7 @@ onBeforeUnmount(() => {
               {{ state.audio_enabled ? "关闭采集" : "启用采集" }}
             </button>
           </div>
+          <button v-if="state.acceleration" class="mode-pill" @click="accelerationOpen = true">渲染加速</button>
           <div>
             <span class="section-label">屏幕连接</span
             ><strong class="output-label">{{ state.output.status }}</strong>
@@ -1453,6 +1570,26 @@ onBeforeUnmount(() => {
           >
             {{ state.output.requested ? "■ 停止输出" : "▶ 开始输出" }}
           </button>
+        </div>
+        <div v-if="accelerationOpen" class="panel-overlay" @click.self="accelerationOpen = false">
+          <section class="panel-controls" aria-label="渲染加速">
+            <div class="panel-heading"><h2>渲染加速</h2><button aria-label="关闭渲染加速" @click="accelerationOpen = false">×</button></div>
+            <label class="panel-field">JPEG 编码后端
+              <select aria-label="JPEG 编码后端" :value="state.acceleration.settings.encoding" :disabled="accelerationBusy"
+                @change="setAcceleration('encoding', ($event.target as HTMLSelectElement).value)">
+                <option value="auto">自动</option><option value="hardware">硬件优先</option><option value="software">仅软件</option>
+              </select>
+            </label>
+            <p class="small" aria-label="JPEG 编码状态" :data-state="state.acceleration.encoding.state">{{healthLabels[state.acceleration.encoding.state]}} · {{state.acceleration.encoding.message}}</p>
+            <label class="panel-field">GPU 加速
+              <select aria-label="GPU 加速" :value="state.acceleration.settings.gpu" :disabled="accelerationBusy"
+                @change="setAcceleration('gpu', ($event.target as HTMLSelectElement).value)">
+                <option value="auto">自动</option><option value="on">开</option><option value="off">关</option>
+              </select>
+            </label>
+            <p class="small" aria-label="GPU 加速状态" :data-state="state.acceleration.gpu.state">{{healthLabels[state.acceleration.gpu.state]}} · {{state.acceleration.gpu.message}}</p>
+            <p class="small muted">GPU 用于毛玻璃背景的全分辨率模糊。硬件不可用时自动使用软件路径。两项独立设置，立即生效并保存在本机。</p>
+          </section>
         </div>
         <div
           v-if="panelOpen"
@@ -1612,6 +1749,7 @@ onBeforeUnmount(() => {
             </div>
           </form>
         </div>
+        <ExternalPanel v-if="externalOpen" :request="api" :can-bind="!!current" @close="externalOpen=false" @changed="refreshSources" @bind="bindExternal" />
         <div v-if="hookOpen" class="panel-overlay" @click.self="hookOpen=false">
           <section class="panel-controls hook-setup" aria-label="Agent 接入">
             <div class="panel-heading"><h2>Agent 接入</h2><button type="button" aria-label="关闭 Agent 接入" @click="hookOpen=false">×</button></div>

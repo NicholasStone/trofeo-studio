@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:trofeo:external:push:v1",
+  "title": "Trofeo Studio External Push v1",
+  "description": "Server additionally enforces credential ownership, declaration type/array element type, finite numbers, URI-prefix rejection, 64KiB body and rate limits.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "values"
+  ],
+  "properties": {
+    "values": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "ttl_ms": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 86400000,
+                "default": 30000
+              },
+              "type": {
+                "const": "number"
+              },
+              "value": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "ttl_ms": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 86400000,
+                "default": 30000
+              },
+              "type": {
+                "const": "string"
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "ttl_ms": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 86400000,
+                "default": 30000
+              },
+              "type": {
+                "const": "boolean"
+              },
+              "value": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "ttl_ms": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 86400000,
+                "default": 30000
+              },
+              "type": {
+                "const": "array"
+              },
+              "value": {
+                "type": "array",
+                "maxItems": 256,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "maxLength": 4096
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

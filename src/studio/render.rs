@@ -14,6 +14,8 @@ pub struct Renderer {
     images: HashMap<String, Pixmap>,
     glass: HashMap<(u64, String), (image::RgbaImage, Pixmap)>,
     glass_revisions: Vec<u64>,
+    pub gpu: super::gpu_glass::Glass,
+    gpu_glass: HashMap<(u64, String), Pixmap>,
 }
 /// Keep MiSans for ordinary text; load the bundled fallback only on a missing glyph.
 fn font_for(primary: &Font, ch: char) -> &Font {
@@ -99,7 +101,15 @@ impl Renderer {
             images: HashMap::new(),
             glass: HashMap::new(),
             glass_revisions: Vec::new(),
+            gpu: super::gpu_glass::Glass::default(),
+            gpu_glass: HashMap::new(),
         })
+    }
+    pub fn configure_gpu(&mut self, mode: super::acceleration::Gpu) {
+        self.gpu.configure(mode);
+        // A settings change must not reuse the other backend's idle surface.
+        self.gpu_glass.clear();
+        self.glass.clear();
     }
     pub fn render(
         &mut self,
@@ -135,6 +145,7 @@ impl Renderer {
                 self.glass_revisions.push(glass_revision);
                 if self.glass_revisions.len()>2 {self.glass_revisions.remove(0);}
                 self.glass.retain(|(revision,_),_|self.glass_revisions.contains(revision));
+                self.gpu_glass.retain(|(revision,_),_|self.glass_revisions.contains(revision));
             }
         }
         let freeze_backdrop=dt>=0.8/vm.scene.render.idle_fps as f64 && !vm.animated();
@@ -161,6 +172,16 @@ impl Renderer {
                 }
                 if i.frosted_glass {
                     let key=(glass_revision,i.id.clone());
+                    if !freeze_backdrop || !self.gpu_glass.contains_key(&key) {
+                        if let Some(surface)=self.gpu.surface(&pm,&layer,i.x,i.y,c) {
+                            self.gpu_glass.insert(key.clone(),surface);
+                        } else {
+                            self.gpu_glass.remove(&key);
+                        }
+                    }
+                    if let Some(surface)=self.gpu_glass.get(&key) {
+                        layer=surface.clone();
+                    } else {
                     if !freeze_backdrop || !self.glass.contains_key(&key) {
                         let (sw,sh)=(pm.width().div_ceil(4),pm.height().div_ceil(4));
                         let mut sample=image::RgbaImage::new(sw,sh);
@@ -184,6 +205,7 @@ impl Renderer {
                         Transform::from_row(pm.width() as f32/blurred.width() as f32,0.,0.,pm.height() as f32/blurred.height() as f32,-i.x,-i.y),None);
                     let mut tint=Paint::default();tint.set_color_rgba8(c[0],c[1],c[2],(c[3] as f32*0.35) as u8);
                     layer.fill_rect(Rect::from_xywh(0.,0.,i.width,i.height).unwrap(),&tint,Transform::identity(),None);
+                    }
                 } else { layer.fill(Color::from_rgba8(c[0], c[1], c[2], c[3])); }
             }
             let result = (|| -> Result<()> {

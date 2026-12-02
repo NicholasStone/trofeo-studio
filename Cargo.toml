@@ -1,13 +1,13 @@
 [package]
 name = "trofeo_lcd"
-version = "0.1.0"
+version = "0.14.0"
 edition = "2021"
 description = "Program sederhana untuk mengirim framebuffer ke Thermalright Trofeo Vision 9.16 LCD (protokol LY, USB 0416:5408), berdasarkan reverse-engineering dari thermalright-trcc-linux"
 license = "GPL-3.0-or-later"
 
 [features]
 default = []
-studio = ["dep:axum", "dep:mlua", "dep:serde", "dep:toml", "dep:toml_edit", "dep:image", "dep:base64", "dep:zip", "dep:fs2", "dep:rand", "dep:futures-util", "dep:include_dir", "dep:zstd", "dep:roxmltree", "dep:chrono-tz", "tokio/rt-multi-thread", "tokio/sync", "tokio/signal", "tokio/macros"]
+studio = ["dep:sha2", "dep:wgpu", "dep:pollster", "dep:axum", "dep:mlua", "dep:serde", "dep:toml", "dep:toml_edit", "dep:image", "dep:base64", "dep:zip", "dep:fs2", "dep:rand", "dep:futures-util", "dep:include_dir", "dep:zstd", "dep:roxmltree", "dep:chrono-tz", "tokio/rt-multi-thread", "tokio/sync", "tokio/signal", "tokio/macros"]
 
 [dependencies]
 anyhow = "1.0"
@@ -29,6 +29,7 @@ hidapi = "2"
 rusb = { version = "0.9", features = ["vendored"] }
 rustfft = "6.4.1"
 serde_json = "1"
+sha2 = { version = "0.10", optional = true }
 tiny-skia = "0.11"
 fontdue = "0.9"
 sysinfo = { version = "0.30", default-features = false }
@@ -118,6 +119,8 @@ libpulse-simple-binding = "2.28"
 x11rb = "0.13"
 
 [target."cfg(target_os = \"macos\")".dependencies]
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "metal", "wgsl"], optional = true }
+pollster = { version = "0.4", optional = true }
 # Loopback audio system lewat Core Audio "process tap" (API native macOS
 # 14.2+, tidak butuh BlackHole maupun izin Screen Recording) — lihat
 # src/audio_macos.rs. Device diambil lewat cpal, tapi sample dibaca langsung dari

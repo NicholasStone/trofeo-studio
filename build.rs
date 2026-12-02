@@ -35,6 +35,11 @@ fn main() {
         return;
     }
     cc::Build::new().file("src/studio/sensors/macos.m").flag("-fobjc-arc").flag("-fblocks").compile("trofeo_sensors");
+    cc::Build::new().file("src/studio/acceleration/jpeg_macos.m").flag("-fobjc-arc").compile("trofeo_jpeg");
+    println!("cargo:rerun-if-changed=src/studio/acceleration/jpeg_macos.m");
+    for framework in ["VideoToolbox", "CoreMedia", "CoreVideo"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=IOKit");
     println!("cargo:rerun-if-changed=src/studio/sensors/macos.m");

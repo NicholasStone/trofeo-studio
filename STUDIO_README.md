@@ -15,7 +15,7 @@
 
 ## 使用
 
-当前源码版本为0.11.0。原生App构建产物在`studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`；默认用户数据位置见下文。macOS已构建验证，Windows/Linux的新传感器目前仅保留接口。日常界面开发可使用下文Vite热更新。
+当前源码版本为0.14.0。原生App构建产物在`studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`；默认用户数据位置见下文。macOS已构建验证，Windows/Linux的新传感器目前仅保留接口。日常界面开发可使用下文Vite热更新。
 
 
 macOS App：打开 `Trofeo Studio.app`。窗口与浏览器访问同一服务，关闭窗口会切至 Web Server 模式并保持静默，菜单栏和屏幕播放继续运行；从菜单栏选择“退出 Trofeo Studio”结束运行。首次 Studio/Web Server 只预览，依次点击“应用到屏幕”和“开始输出”后才占用 LCD。需要先退出正在使用设备的旧 `zen` / MacTR 程序。
@@ -189,7 +189,7 @@ text 节点设置 `height` 与 `valign="middle"` 可按实际字形边界垂直�
 
 Lua 禁用文件、系统命令和动态模块入口，设置内存、指令及节点预算。用于运行自己开发的主题；不是不可信第三方代码的强隔离容器。
 
-版本约定：每次小修复发布将第三位 +1（例如0.11.0 → 0.11.1）。Studio 界面从包版本读取完整版本号；前端/原生包及相应锁文件同步，更新记录见 `CHANGELOG.md`。
+版本约定：每次小修复发布将第三位 +1（例如0.12.0 → 0.12.1）。Studio 界面从包版本读取完整版本号；前端/原生包及相应锁文件同步，更新记录见 `CHANGELOG.md`。
 
 ## 仪表字体与占用率颜色
 
@@ -310,8 +310,74 @@ macOS 媒体桥采用 [ungive/mediaremote-adapter](https://github.com/ungive/med
 
 ### v0.11 组件与传感器
 
-时钟与天气宽扁时自动左右排布，高窄天气和表盘采用上下排布；四档仍控制信息密度。歌词按高度显示1–9行组。设计面板的“毛玻璃背景”模糊其下方已合成内容，透明度100%时背景全透；使用四分之一缓存，空闲冻结，仍按主题与四角裁切。
+时钟与天气宽扁时自动左右排布，高窄天气和表盘采用上下排布；四档仍控制信息密度。歌词按高度显示1–9行组。设计面板的“毛玻璃背景”模糊其下方已合成内容，透明度100%时背景全透；macOS 默认使用 wgpu 全分辨率实时模糊，关闭 GPU 或硬件失败时使用四分之一缓存；空闲冻结，仍按主题与四角裁切。
 
 macOS后台每秒采集：`system.disk.percent`（Data卷）、`system.net.up/down`（B/s，en*接口）、`system.temp.cpu/gpu`（°C）、`system.fan.0.rpm/1.rpm`、`system.gpu.usage`。每个字段附`.status`（ok/unavailable/stale）、`.source`、`.updated_at_ms`；失效数值为null，可显示`--`。缺少硬件或系统限制时返回不可用，不以0冒充。模拟数据附`system.sensors.simulated=true`，来源标“模拟示例”。Windows/Linux当前这些新源返回不可用。
 
 关闭Studio窗口后保留后台服务；Web Server模式启动和进程切换不会自动打开浏览器。通过菜单“在浏览器中打开”主动打开。原生测试可传`--data-dir <临时目录> --no-usb`隔离USB输出。黑屏仍为软件黑帧，背光控制尚无适用于LY的已验证指令。
+
+
+### v0.12 渲染加速
+
+预览下方“渲染加速”提供两个独立的本机设置，立即生效并保存在数据目录 `acceleration.json`，不写入项目：
+
+- JPEG 编码：自动 / 硬件优先 / 仅软件。macOS 前两项均要求 VideoToolbox 硬件编码，会话失败或运行错误时当前帧改用纯 Rust；其他平台保持软件。硬件使用 BT.601 色彩矩阵及标定后的 Quality；质量90以上沿用软件4:4:4以保留彩色细节。超过450,000字节的硬件帧也改走原软件限长编码。
+- GPU 加速：自动 / 开 / 关。macOS 的自动/开使用 Metal 上的 wgpu 30.0.2，为当前背景执行全分辨率高斯模糊/着色合成，CPU Lua、文字、图层顺序与圆角继续保留。上传包含36px采样边界的组件区域，并回读组件像素；空闲复用最近表面，草稿与播放分开缓存。Windows/Linux保留v0.11路径。
+
+界面显示正常（硬件正在使用）、降级（软件回退及原因）、不可用（GPU关闭或尚无毛玻璃任务）。设备错误会停用当前加速会话，改变相应设置可重新初始化；单帧超长及高质量编码回退不永久停用硬件。硬件优先和“开”也保留软件回退。
+
+状态随鉴权 `GET /api/v1/project` 的 `acceleration` 返回；`PUT /api/v1/acceleration` 接收 `{"encoding":"auto","gpu":"auto"}`，编码值为 `auto|hardware|software`，GPU值为 `auto|on|off`。当前平台外的实现不因设置为“开”而启用。
+
+离线回归：`cargo test --release --features studio --test studio_v012 -- --test-threads=1`。在能访问 Metal/VideoToolbox 的 macOS 主机上增加 `--include-ignored`，输出60帧基准、同像素PSNR和四档快照至 `artifacts/v0.12/`。HTTP/Chrome隔离验收：`node scripts/test_studio_acceleration.mjs`（临时目录、禁USB）。性能和用户实机验收清单见 `V0_12_REPORT.md`。
+
+### v0.13 多场景与自动切换
+
+左侧“场景”管理新建、复制、名称、顺序、默认场景与删除，最多32个场景。新建使用Zen的默认画布/主题和空组件列表，适用于仅包含自定义脚本的导入项目；从共享组件库添加内容。每个场景独立保存画布、网格、旋转、主题、组件、属性及绑定，Lua 和 assets 属于整个项目并共享。复制后修改布局或组件属性互不影响；修改共享 Lua 会影响使用该脚本的所有场景。
+
+“预览”选择编辑草稿，“切换到 LCD”只选择已应用快照中的同 ID 场景并开启手动保持。草稿里新建的场景要先应用整个项目才能播放。保存整个项目不会应用；应用会验证所有场景，并从项目默认场景开始播放，同时清除手动保持、临时返回与已处理完成事件。其他场景草稿仍完整保留。删除场景先只改草稿，随项目应用时回到明确的默认场景；删除默认场景会把列表首个剩余场景设为默认，相关规则随草稿删除。
+
+预览选择也是草稿的一部分，场景管理操作立即写恢复草稿；普通画布/源码编辑沿用约2秒恢复快照，显式保存立即落盘。保存、导出、导入与磁盘重载均处理完整项目。项目目录/ZIP新增 `scenes.json`，其中保存顺序、稳定ID、名称、全部场景TOML、预览/默认选择和规则；`project.toml`保持当前预览场景的原始源码，也是该场景在外部编辑时的入口。其他场景源码在清单中；清单内当前预览场景的副本会被 `project.toml` 覆盖。Lua/assets不复制。旧项目没有清单时按一个 `default` 场景解释，不重写原始TOML、资源或显示设置；首次场景管理后才增加清单。新格式不能交给0.12或更早版本编辑，应保留旧版ZIP备份。
+
+`playback.json` 独立记录已应用场景ID、来源、手动保持、临时到期/返回及完成事件去重。重启优先恢复 `applied.zip` 和播放状态；无效或损坏播放状态回默认场景，过期临时场景在下一个规则周期返回。三模式切换和关闭HTTP/窗口保持同一个播放状态。黑屏期间规则与到期判断继续，停止LCD画面渲染，纯黑看护仍按原策略发送缓存黑帧；恢复时绘制当前应播放场景。显示/输出开关保持原控制边界。首版直接切换，无额外动画帧。
+
+“自动切换规则”支持时间段、媒体播放/暂停/停止、指定codex/claude/kimi/cursor/dsh的忙碌/等待授权/等待输入/完成/错误/离线。默认没有规则。目标从已应用场景列表选择；规则先写草稿，应用整个项目后生效。优先级越大越优先，同级按规则列表顺序，可增删、编辑、上下排序。最短停留1–300秒，默认5秒；同一持续条件只在目标改变时切换。时间按本机时区，起点包含、终点不包含，支持跨午夜，不允许相同起止时间。媒体必须是正在工作的系统监视器在120秒内给出的有效状态（长期无新观测的暂停/停止也视为过期），加载/过滤/不可用/unknown/stale均不匹配；模拟预览不驱动播放规则。Agent普通状态要求记录在120秒内，离线必须是明确的进程离线观测，缺失数据不算离线。
+
+完成按 `session_id + updated_at` 识别事件；一个事件只处理一次，可持续显示或临时显示5–300秒。普通最短停留期间等待该事件，手动保持、禁用或其他更高优先规则获胜时消费事件；不会在解除保持后回放旧完成事件。临时场景在到期前保持（手动切换可立即覆盖），到期优先选择当前匹配的持续规则，再返回此前手动/默认场景；此前为自动场景而条件已失效时回默认。未设TTL的完成场景保持到其他规则或手动切换。“恢复自动”解除手动保持并立即重新评估，若没有规则匹配则保留该手动场景。顶部显示预览、LCD场景、上次切换来源、保持状态，规则面板显示禁用、数据不匹配/过期、保持、优先级/停留或已匹配原因。
+
+新增API沿用本地会话/Bearer鉴权、Host/Origin和revision冲突保护：
+
+| 接口 | 请求 |
+|---|---|
+| `POST /api/v1/scenes` | `{revision, action, id?, name?, order?}`；action为`new/copy/rename/delete/reorder/preview/default` |
+| `POST /api/v1/playback` | `{scene: "已应用ID", hold: true}`；`{}`恢复自动，不改项目revision、草稿或输出开关 |
+| `PUT /api/v1/rules` | `{revision, minimum_dwell_seconds, rules:[{id,enabled,target,priority,trigger,temporary_seconds}]}` |
+| `GET /api/v1/project` | 新增`scenes`、`applied_scenes`及`playback`，原`scene/source`对应当前预览 |
+
+触发器JSON示例：`{"kind":"time","start_minute":1380,"end_minute":480}`、`{"kind":"media","state":"playing"}`、`{"kind":"agent","provider":"codex","state":"completed"}`。Agent忙碌枚举`busy`，其他枚举`waiting_approval/waiting_input/completed/error/offline`。`temporary_seconds`只允许完成事件，为null或5–300整数。清单、规则和请求边界拒绝未知字段、重复/无效ID、不完整排序与非法目标；单场景TOML256KiB、共享资源和项目40MiB总限额继续生效，ZIP拒绝重复路径、符号链接和不安全路径。
+
+最小CLI使用指定数据目录内的认证服务发现文件，不输出凭证：
+
+```sh
+trofeo-studio switch-scene --data-dir DIR --scene SCENE_ID --hold
+trofeo-studio switch-scene --data-dir DIR --auto
+```
+
+CLI要求HTTP处于Web Server/Studio模式；简洁模式无HTTP入口，切回Web Server后可使用。隔离验证：`cargo test --release --features studio --test studio_v013 -- --test-threads=1`，性能项增加`--include-ignored --nocapture`；`node scripts/test_studio_scenes.mjs`使用临时数据/Chrome配置、禁USB。真实LCD观感和长期行为见 `V0_13_REPORT.md` 验收清单。
+
+
+## v0.14 第三方数据与通用展示
+
+组件库下方“第三方数据”创建本机应用，声明 string/number/boolean/同型array字段；创建或轮换时完整token仅显示一次，请存入0600文件。添加外部文字、数值、进度或状态组件，在绑定中选择 `external.<app_id>.<key>`，或点击管理面板的“绑定到所选组件”。多场景的绑定相互独立；应用项目后按既有播放规则展示。
+
+应用面板可改名称、增删字段、启用/禁用、轮换/撤销；类型或单位变动清除对应旧值。状态显示当前值、最后有效值、来源、接收时间、TTL、接收update_id与最近采样ID。TTL默认30秒、允许1秒至24小时；过期绑定为null并显示已过期，删除/禁用/撤销为不可用，未绑定显示等待。最后值仅用于调试。
+
+```sh
+trofeo-studio push --app demo --token-file /path/to/demo-token \
+  --binding external.demo.message --type string --value '原创观测模拟：就绪' --ttl 30
+```
+
+批量用 `--stdin` 输入JSON，详见 `trofeo-studio push --help`。HTTP关闭或App未运行时，CLI在独立数据目录内使用同一鉴权/校验/限流入口投递；重启按绝对TTL恢复。只在连接未建立时使用离线路径，HTTP返回错误/结果不明不自动重投。推送不改revision，不自动保存/应用，不控制场景、显示、黑屏或USB。成功回执表示已接收；最近采样ID表示渲染循环读取快照，均不承诺物理屏幕已显示。
+
+每应用64字段，字符串4096字符、数组256项、单请求64KiB、10请求/秒与突发20。不同应用凭证/命名空间隔离；管理界面会话与第三方token不可混用。仅127.0.0.1开放，Host/Origin限制保持。外部注册表、摘要和当前值不导出至项目，导入后需在目标机器明确配置应用字段与权限；自定义Lua与已应用快照不被替换，旧场景不自动插入新组件。
+
+接口、错误表、Schema和使用凭证文件的curl/Python/Node示例见[External API v1](docs/external-api-v1.md)，验证及独立包见[V0_14_REPORT.md](V0_14_REPORT.md)。组件直写、external WS/SSE、局域网/公网、远程Lua/安装、桌宠与完整渲染器迁移不在此版本。

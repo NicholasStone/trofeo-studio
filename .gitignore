@@ -37,3 +37,8 @@ studio-web/playwright-report/
 /examples/*
 !/examples/liquid_glass.rs
 !/examples/blackout_probe.rs
+
+# Versioned, credential-free external API examples
+!/examples/external_push.sh
+!/examples/external_push.py
+!/examples/external_push.mjs

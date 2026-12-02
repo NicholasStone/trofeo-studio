@@ -1,0 +1,78 @@
+// v0.13 isolated API/Chrome acceptance. Never attaches to an existing service or Chrome profile.
+import {spawn} from 'node:child_process';
+import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const binary=path.resolve(process.argv[2]||'target/release/trofeo-studio');
+const root=await mkdtemp(path.join(tmpdir(),'trofeo-v013-'));
+const data=path.join(root,'data'),out=path.resolve('artifacts/v0.13');await mkdir(out,{recursive:true});
+const checks=[],errors=[],pacing=[];let engine,chrome,ws,base,token,info;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+const check=(name,value)=>{assert.ok(value,name);checks.push(name);console.log('PASS',name);};
+async function until(fn){for(let i=0;i<180;i++){if(await fn())return;await delay(100);}throw new Error('Acceptance wait timed out');}
+async function api(route,method='GET',body,status=200,auth=true){const r=await fetch(base+'/api/v1/'+route,{method,headers:{...(auth?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const text=await r.text();assert.equal(r.status,status,route+': '+text.slice(0,400));return text?JSON.parse(text):null;}
+async function start(){const env={...process.env,TROFEO_AGENT_HOME:path.join(root,'empty-agents')};for(const p of ['KIMI','CLAUDE','CODEX','CURSOR','DSH'])delete env['TROFEO_'+p+'_SESSIONS'];engine=spawn(binary,['serve','--data-dir',data,'--mode','webserver','--demo','--no-usb'],{stdio:'ignore',env});await until(()=>existsSync(path.join(data,'instance.json')));info=JSON.parse(await readFile(path.join(data,'instance.json'),'utf8'));const u=new URL(info.url);base=u.origin;token=new URLSearchParams(u.hash.slice(1)).get('token');await until(async()=>(await api('project')).valid_revision!==null);}
+async function stop(){if(engine&&engine.exitCode===null&&engine.signalCode===null){const stopped=new Promise(r=>engine.once('exit',r));engine.kill('SIGINT');await stopped;}}
+async function action(action,id='',extra={}){const s=await api('project');await api('scenes','POST',{revision:s.revision,action,id,...extra});await until(async()=>{const n=await api('project');return n.valid_revision===n.revision;});return api('project');}
+async function apply(){const s=await api('project');await api('apply','POST',{revision:s.revision});await until(async()=>(await api('project')).applied_revision===s.revision);}
+try {
+ await start();let s=await api('project');const original=s.source;
+ check('legacy_one_scene_no_rules',s.scenes.scenes.length===1&&s.scenes.rules.length===0&&s.scenes.default==='default');
+ await api('scenes','POST',{revision:s.revision,action:'new'},401,false);await api('playback','POST',{scene:'default'},401,false);await api('rules','PUT',{revision:1,rules:[],minimum_dwell_seconds:5},401,false);check('new_endpoints_require_auth',true);
+ await api('scenes','POST',{revision:s.revision,action:'delete',id:'default'},422);check('last_scene_cannot_be_deleted',true);
+ await apply();s=await action('copy','default',{name:'副本'});const copy=s.scenes.preview;
+ check('copy_selects_draft_without_changing_playback',copy!=='default'&&s.playback.current==='default');
+ const edited={...s.scene,name:'独立编辑'};edited.components[0].props={...edited.components[0].props,title:'仅在副本'};
+ await api('layout','PUT',{revision:s.revision,scene:edited});await until(async()=>{const n=await api('project');return n.valid_revision===n.revision;});
+ await api('save','POST');s=await action('preview','default');check('copy_edit_is_independent_and_original_toml_preserved',s.source===original);
+ await api('playback','POST',{scene:copy,hold:true},422);check('unapplied_scene_cannot_be_played',true);
+ s=await action('reorder','',{order:[copy,'default']});s=await action('rename',copy,{name:'工作'});s=await action('default',copy);check('reorder_rename_stable_id_and_default',s.scenes.scenes[0].id===copy&&s.scenes.default===copy&&s.scenes.scenes[0].name==='工作');
+ await api('scenes','POST',{revision:1,action:'preview',id:'default'},409);check('scene_revision_conflict',true);
+ await api('scenes','POST',{revision:s.revision,action:'reorder',order:[copy,copy]},422);check('duplicate_order_rejected',true);
+ await api('save','POST');check('save_does_not_apply',(await api('project')).playback.current==='default');await apply();s=await api('project');check('apply_plays_default_and_preserves_preview',s.playback.current===copy&&s.scenes.preview==='default'&&s.applied_scenes.length===2);
+ await api('playback','POST',{scene:'default',hold:true});const applied=await readFile(path.join(data,'applied.zip'));
+ s=await action('preview',copy);check('preview_and_lcd_are_separate',s.playback.current==='default'&&s.scenes.preview===copy&&s.scene.name==='独立编辑');
+ await stop();await start();s=await api('project');check('restart_restores_manual_hold_preview_order_content',s.playback.current==='default'&&s.playback.manual_hold&&s.scenes.preview===copy&&s.scenes.scenes[0].id===copy&&s.scene.name==='独立编辑');check('restart_does_not_rewrite_applied_snapshot',applied.equals(await readFile(path.join(data,'applied.zip'))));
+ // Read-only permission and ZIP round-trip preserve all scenes and resources.
+ const exported=await fetch(base+'/api/v1/export',{headers:{Authorization:'Bearer '+token}});const zip=new Uint8Array(await exported.arrayBuffer());let r=await fetch(base+'/api/v1/import?revision='+s.revision,{method:'POST',headers:{Authorization:'Bearer '+token},body:zip});assert.equal(r.status,200);await until(async()=>{const n=await api('project');return n.valid_revision===n.revision;});s=await api('project');check('zip_import_export_all_scenes',s.scenes.scenes.length===2&&s.scenes.preview===copy&&s.scripts['cpu.lua']);
+ // Time rule always covers this local instant, including midnight.
+ const minute=new Date().getHours()*60+new Date().getMinutes();const rule={id:'time-rule',enabled:true,target:copy,priority:10,trigger:{kind:'time',start_minute:(minute+1439)%1440,end_minute:(minute+2)%1440},temporary_seconds:null};
+ await api('rules','PUT',{revision:s.revision,rules:[rule],minimum_dwell_seconds:1});await until(async()=>{const n=await api('project');return n.valid_revision===n.revision;});check('rule_edit_does_not_apply',(await api('project')).playback.current==='default');await apply();await api('playback','POST',{scene:'default',hold:true});await delay(1400);check('manual_hold_blocks_matching_rule',(await api('project')).playback.current==='default');await api('playback','POST',{});await until(async()=>(await api('project')).playback.source==='automatic');check('resume_auto_and_reason',(await api('project')).playback.current===copy&&(await api('project')).playback.reasons['time-rule']==='已匹配');
+ const stamp=(await api('project')).playback.switched_at_ms;await delay(1300);check('continuous_rule_does_not_retrigger',(await api('project')).playback.switched_at_ms===stamp);
+ await api('output','POST',{enabled:true},403);check('switches_never_enable_usb',!(await api('project')).output.requested);
+ // CLI uses the same authenticated local endpoint and the isolated instance file.
+ const cli=spawn(binary,['switch-scene','--data-dir',data,'--scene','default','--hold'],{stdio:'ignore'});const code=await new Promise(resolve=>cli.once('exit',resolve));check('cli_manual_switch',code===0&&(await api('project')).playback.current==='default');
+ // Headless Chrome has a brand-new profile; no interaction with a user's running browser.
+ chrome=spawn(process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--window-size=1600,1100','--remote-debugging-port=0','--user-data-dir='+path.join(root,'chrome'),'about:blank'],{stdio:'ignore'});
+ await until(()=>existsSync(path.join(root,'chrome/DevToolsActivePort')));const port=(await readFile(path.join(root,'chrome/DevToolsActivePort'),'utf8')).split('\n')[0];const targets=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));let next=0;const pending=new Map();ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);});
+ const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
+ async function evaluate(expression){const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert.ok(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));return r.result.value;}
+ async function click(text){await until(()=>evaluate(`(()=>{const e=Array.from(document.querySelectorAll('button')).find(e=>e.textContent.replace('⌘S','').trim()===${JSON.stringify(text)});return e&&!e.disabled;})()`));await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent.replace('⌘S','').trim()===${JSON.stringify(text)}).click()`);}
+ async function clickScene(id,text){await until(()=>evaluate(`(()=>{const e=Array.from(document.querySelector('[data-scene-id="${id}"]').querySelectorAll('button')).find(e=>e.textContent===${JSON.stringify(text)});return e&&!e.disabled;})()`));await evaluate(`Array.from(document.querySelector('[data-scene-id="${id}"]').querySelectorAll('button')).find(e=>e.textContent===${JSON.stringify(text)}).click()`);}
+ await send('Runtime.enable');await send('Page.enable');await send('Page.navigate',{url:info.url});await until(()=>evaluate(`document.querySelector('[aria-label="场景播放状态"]')?.textContent.includes('手动保持')`));check('ui_playback_preview_source_hold_status',await evaluate(`document.querySelector('[aria-label="场景播放状态"]').textContent.includes('LCD：默认场景')`));
+ await click('场景');await until(()=>evaluate(`document.querySelectorAll('[data-scene-id]').length===2`));await click('＋ 新建场景');await until(()=>evaluate(`document.querySelectorAll('[data-scene-id]').length===3`));s=await api('project');const fresh=s.scenes.preview;check('ui_create_preview_does_not_change_lcd',s.playback.current==='default'&&fresh!==copy);
+ await evaluate(`(()=>{const e=document.querySelector('[data-scene-id="${fresh}"] input');e.value='浏览器场景';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await until(async()=>(await api('project')).scenes.scenes.find(s=>s.id===fresh)?.name==='浏览器场景');check('ui_rename_stable_id',true);
+ await clickScene(fresh,'复制');await until(()=>evaluate(`document.querySelectorAll('[data-scene-id]').length===4`));check('ui_copy',true);
+ s=await api('project');const duplicate=s.scenes.preview;await clickScene(duplicate,'删除');await until(()=>evaluate(`document.querySelectorAll('[data-scene-id]').length===3`));check('ui_delete_falls_back_to_default_preview', (await api('project')).scenes.preview===copy);
+ await click('保存');await until(async()=>{const n=await api('project');return n.saved_revision===n.revision;});await click('↗ 应用到屏幕');await until(async()=>{const n=await api('project');return n.applied_revision===n.revision;});check('ui_save_and_apply_entire_project',(await api('project')).applied_scenes.length===3);
+ await click('自动切换规则');await until(()=>evaluate(`document.querySelector('[role="dialog"][aria-label="自动切换规则"]')!==null`));await click('新增规则');await until(()=>evaluate(`document.querySelectorAll('[data-rule-id]').length===2`));await evaluate(`(()=>{const e=document.querySelectorAll('[aria-label="规则触发来源"]')[1];e.value='agent';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await until(()=>evaluate(`document.querySelector('[aria-label="Agent provider"]')!==null`));check('ui_typed_rule_editor',true);
+ await evaluate(`(()=>{const e=document.querySelector('[aria-label="Agent 规则状态"]');e.value='completed';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await until(()=>evaluate(`document.querySelector('[aria-label="完成事件时长"]')!==null`));await evaluate(`(()=>{const e=document.querySelector('[aria-label="完成事件时长"]');e.value='5';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await click('保存规则到草稿');await until(()=>evaluate(`!document.querySelector('[role="dialog"][aria-label="自动切换规则"]')`));check('ui_rule_save_requires_apply',(await api('project')).scenes.rules.length===2&&(await api('project')).revision!==(await api('project')).applied_revision);
+ await click('自动切换规则');await evaluate(`document.querySelectorAll('[aria-label="规则向前排序"]')[1].click()`);await click('保存规则到草稿');await until(()=>evaluate(`!document.querySelector('[role="dialog"][aria-label="自动切换规则"]')`));check('ui_rule_reorder',(await api('project')).scenes.rules[0].trigger.kind==='agent');
+ await send('Page.reload');await until(()=>evaluate(`document.querySelector('[aria-label="场景播放状态"]')!==null`));check('ui_refresh_preserves_scenes_and_draft_rules',(await api('project')).scenes.scenes.length===3&&(await api('project')).scenes.rules.length===2);
+ await until(()=>evaluate(`document.querySelector('.connection')?.textContent.includes('本地运行时')`));await click('场景');await writeFile(path.join(out,'ui-scenes.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));await click('自动切换规则');await writeFile(path.join(out,'ui-rules.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));check('no_browser_exceptions',errors.length===0);
+ // Disk conflict watches the complete manifest as well as project.toml.
+ await delay(1600);check('own_save_followed_by_edits_does_not_report_disk_conflict',!(await api('project')).disk_conflict);s=await api('project');const disk=JSON.parse(await readFile(path.join(data,'workspace/scenes.json'),'utf8'));disk.scenes[0].name='磁盘编辑';await writeFile(path.join(data,'workspace/scenes.json'),JSON.stringify(disk));await until(async()=>(await api('project')).disk_conflict);check('manifest_disk_conflict_preserved',true);
+ // Draft deletion cannot change applied playback until whole-project apply.
+ await api('playback','POST',{scene:fresh,hold:true});s=await action('delete',fresh);check('delete_draft_keeps_applied_playback',s.playback.current===fresh);await apply();check('apply_deletion_falls_back_to_explicit_default',(await api('project')).playback.current===copy);
+ // Actual throttled playback, while automatic rules remain enabled.
+ for(const [demo,fps] of [[true,12],[false,2]]) {
+   await api('mode','POST',{demo});await delay(700);
+   let last=(await api('project')).frame_seq,count=0;const begin=performance.now();
+   while(performance.now()-begin<2500){const n=await api('project');if(n.frame_seq!==last){count++;last=n.frame_seq;}await delay(25);}
+   const measured=count/((performance.now()-begin)/1000);pacing.push({target_fps:fps,measured_fps:measured});check('rules_keep_'+fps+'fps_pacing',measured>fps*.65&&measured<fps*1.35);
+ }
+ const receipt={pacing,passed:checks.length,checks,usb_disabled:true,browser_errors:errors,root};await writeFile(path.join(out,'integration.json'),JSON.stringify(receipt,null,2)+'\n');console.log(JSON.stringify(receipt));
+} finally {if(ws)ws.close();if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){const stopped=new Promise(r=>chrome.once('exit',r));chrome.kill('SIGTERM');await stopped;}await stop();await rm(root,{recursive:true,force:true});}

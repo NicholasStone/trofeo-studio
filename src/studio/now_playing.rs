@@ -100,6 +100,8 @@ impl Snapshot {
             ("player", json!(self.player)),
             ("player_id", json!(self.player_id)),
             ("state", json!(self.state)),
+            ("automation_status", json!(if !matches!(self.state.as_str(), "playing"|"paused"|"stopped") {"unavailable"}
+                else if self.observed.elapsed()>Duration::from_secs(120) {"stale"}else{"ok"})),
             ("status", json!(status)),
             ("message", json!(self.message)),
             ("position", json!(self.position_now())),

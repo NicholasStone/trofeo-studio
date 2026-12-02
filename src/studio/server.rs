@@ -79,7 +79,8 @@ impl Service {
             Bundle::zen()
         };
         let original = bundle.clone();
-        let upgraded = super::migrate::upgrade(&mut bundle)?;
+        let added=bundle.add_external_components()?;
+        let upgraded = added | if bundle.scenes.is_none() {super::migrate::upgrade(&mut bundle)?}else{false};
         if upgraded {
             let backups = options.data_dir.join("backups");
             fs::create_dir_all(&backups)?;
@@ -132,14 +133,13 @@ impl Service {
             s.audio_enabled = settings.audio_enabled;
             s.output_requested =
                 options.allow_usb && (settings.output_requested || mode == Mode::Simple);
+            s.workspace_stamp=Bundle::stamp(&workspace).ok();
             s.workspace = Some(workspace);
             if recover || upgraded {
                 let saved = Bundle::from_snapshot(&s.data_dir.join("project.zip")).ok();
                 if !saved
                     .map(|b| {
-                        b.source == s.draft.source
-                            && b.scripts == s.draft.scripts
-                            && b.assets == s.draft.assets
+                        b.same_project(&s.draft)
                     })
                     .unwrap_or(false)
                 {
@@ -299,10 +299,18 @@ fn router(app: App) -> Router {
             "/api/v1/health",
             get(|| async { Json(json!({"version":1,"name":"Trofeo Studio"})) }),
         )
+        .route("/api/v1/external/values", put(external_push).layer(DefaultBodyLimit::max(super::external::MAX_BYTES)))
+        .route("/api/v1/external/status", get(external_status))
+        .route("/api/v1/external/values/{key}", axum::routing::delete(external_delete))
+        .route("/api/v1/external/apps", get(external_apps).post(external_manage).layer(DefaultBodyLimit::max(super::external::MAX_BYTES)))
         .route("/api/v1/session", post(session))
         .route("/api/v1/project", get(project).put(draft))
         .route("/api/v1/layout", put(layout))
+        .route("/api/v1/scenes", post(scenes))
+        .route("/api/v1/playback", post(playback))
+        .route("/api/v1/rules", put(rules))
         .route("/api/v1/ui", get(ui).put(set_ui))
+        .route("/api/v1/acceleration", put(set_acceleration))
         .route("/api/v1/save", post(save))
         .route("/api/v1/reload", post(reload))
         .route("/api/v1/apply", post(apply))
@@ -316,7 +324,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/assets/{*path}", get(asset))
         .route(
             "/api/v1/sources",
-            get(|| async { Json(super::data::sources()) }),
+            get(sources),
         )
         .route("/api/v1/output", post(output))
         .route("/api/v1/display", post(display))
@@ -346,7 +354,10 @@ mod runtime_tests {
     async fn runtime_switches_close_http_release_preview_and_keep_playback_and_draft() {
         let dir = std::env::temp_dir().join(format!("trofeo-modes-{}", rand::random::<u64>()));
         fs::create_dir_all(&dir).unwrap();
-        let live = Bundle::zen();
+        let mut live = Bundle::zen();
+        let mut scenes=live.scene_project();
+        scenes.scenes.push(super::super::scenes::Entry{id:"other".into(),name:"另一场景".into(),source:live.source.clone()});
+        live.scenes=Some(scenes);
         live.save_snapshot(&dir.join("applied.zip")).unwrap();
         let mut draft = live.clone();
         draft
@@ -383,6 +394,15 @@ mod runtime_tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(engine.state.lock().unwrap().preview.is_some());
+        let previous_seq=engine.state.lock().unwrap().live.as_ref().unwrap().seq;
+        engine.switch_scene(Some("other".into()),true).unwrap();
+        // Scene selection precedes its render tick. Wait for the selected scene's
+        // actual frame before testing whether mode changes preserve that frame.
+        for _ in 0..100 {
+            if engine.state.lock().unwrap().live.as_ref().is_some_and(|f|f.seq>previous_seq) {break;}
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(engine.state.lock().unwrap().live.as_ref().is_some_and(|f|f.seq>previous_seq));
         let before = engine.view();
         let applied = fs::read(dir.join("applied.zip")).unwrap();
         runtime.request(Mode::Webserver).unwrap();
@@ -429,6 +449,8 @@ mod runtime_tests {
             "audio_enabled",
             "display",
             "ui",
+            "playback",
+            "scenes",
         ] {
             assert_eq!(after[key], before[key], "{key}");
         }
@@ -466,7 +488,7 @@ impl From<anyhow::Error> for ApiError {
 }
 type Api<T> = std::result::Result<T, ApiError>;
 
-async fn guard(State(a): State<App>, req: Request<Body>, next: Next) -> Response {
+async fn guard(State(a): State<App>, mut req: Request<Body>, next: Next) -> Response {
     let h = req.headers();
     if h.get("host").and_then(|v| v.to_str().ok()) != Some(a.host.as_str()) {
         return (StatusCode::FORBIDDEN, "Invalid Host").into_response();
@@ -480,25 +502,20 @@ async fn guard(State(a): State<App>, req: Request<Body>, next: Next) -> Response
         return (StatusCode::FORBIDDEN, "Cross-site request rejected").into_response();
     }
     let path = req.uri().path();
-    if path.starts_with("/api/") && path != "/api/v1/session" && path != "/api/v1/health" {
-        let bearer = h
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "));
-        let cookie = h
-            .get("cookie")
-            .and_then(|v| v.to_str().ok())
-            .map(|s| {
-                s.split(';')
-                    .any(|c| c.trim() == format!("trofeo_session={}", a.token))
-            })
-            .unwrap_or(false);
+    let bearer = h.get("authorization").and_then(|v|v.to_str().ok()).and_then(|v|v.strip_prefix("Bearer "));
+    let external_route=matches!(path,"/api/v1/external/values"|"/api/v1/external/status")||path.starts_with("/api/v1/external/values/");
+    if external_route {
+        match a.engine.external.snapshot().authenticate(bearer.unwrap_or("")) {
+            Ok(id)=>{let auth=ExternalAuth{app_id:id,token:bearer.unwrap().to_string()};req.extensions_mut().insert(auth);},
+            Err(e)=>return external_error(e),
+        }
+    } else if path.starts_with("/api/") && path != "/api/v1/session" && path != "/api/v1/health" {
+        let cookie=h.get("cookie").and_then(|v|v.to_str().ok()).is_some_and(|s|s.split(';').any(|c|c.trim()==format!("trofeo_session={}",a.token)));
+        if bearer.is_some_and(|t|a.engine.external.snapshot().authenticate(t).is_ok()) {
+            return (StatusCode::FORBIDDEN,Json(json!({"error":"External credentials cannot access management endpoints"}))).into_response();
+        }
         if bearer != Some(a.token.as_str()) && !cookie {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"error":"请使用 App 或终端提供的完整 Studio 链接打开页面"})),
-            )
-                .into_response();
+            return (StatusCode::UNAUTHORIZED,Json(json!({"error":"请使用 App 或终端提供的完整 Studio 链接打开页面"}))).into_response();
         }
     }
     let mut response = next.run(req).await;
@@ -512,6 +529,44 @@ async fn guard(State(a): State<App>, req: Request<Body>, next: Next) -> Response
     hdr.insert("cache-control", HeaderValue::from_static("no-store"));
     hdr.insert("content-security-policy",HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' ws://127.0.0.1:*; font-src 'self'; frame-ancestors 'none'"));
     response
+}
+#[derive(Clone)]
+struct ExternalAuth { app_id:String, token:String }
+fn external_error(e:super::external::Error)->Response {
+    let mut r=(StatusCode::from_u16(e.code).unwrap(),Json(json!({"error":e.message}))).into_response();
+    if e.code==429 {r.headers_mut().insert("retry-after",HeaderValue::from_static("1"));} r
+}
+async fn external_transaction(a:App,op:impl FnOnce(&mut super::external::Snapshot)->std::result::Result<std::result::Result<Value,super::external::Error>,super::external::Error>+Send+'static)->Response {
+    let runtime=a.engine.external.clone();
+    match tokio::task::spawn_blocking(move|| {
+        let (result,state)=super::external::transaction(&runtime.dir,op)?;runtime.publish(state);result
+    }).await {
+        Ok(Ok(v))=>Json(v).into_response(),
+        Ok(Err(e))=>external_error(e),
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":"External worker unavailable"}))).into_response(),
+    }
+}
+async fn external_push(State(a):State<App>,axum::Extension(auth):axum::Extension<ExternalAuth>,body:Bytes)->Response {
+    external_transaction(a,move|s|{let now=super::external::now_ms();s.request(&auth.token,Some(&auth.app_id),now,|s,id|s.write_values(id,super::external::decode(&body)?,now))}).await
+}
+async fn external_status(State(a):State<App>,axum::Extension(auth):axum::Extension<ExternalAuth>)->Response {
+    let consumed=a.engine.external.consumed(&auth.app_id);
+    external_transaction(a,move|s| {let now=super::external::now_ms();s.request(&auth.token,Some(&auth.app_id),now,|s,id|Ok(s.status(id,now,consumed)))}).await
+}
+async fn external_delete(State(a):State<App>,axum::Extension(auth):axum::Extension<ExternalAuth>,Path(key):Path<String>)->Response {
+    external_transaction(a,move|s|{let now=super::external::now_ms();s.request(&auth.token,Some(&auth.app_id),now,|s,id|s.delete_value(id,&key,now))}).await
+}
+async fn external_apps(State(a):State<App>)->Json<Value> {
+    let s=a.engine.external.snapshot();
+    Json(json!({"apps":s.apps.keys().map(|id|s.status(id,super::external::now_ms(),a.engine.external.consumed(id))).collect::<Vec<_>>(),"error":*a.engine.external.error.lock().unwrap()}))
+}
+async fn external_manage(State(a):State<App>,body:Bytes)->Response {
+    if body.len()>super::external::MAX_BYTES {return external_error(super::external::Error{code:413,message:"Request exceeds 64 KiB"});}
+    let request=match serde_json::from_slice::<super::external::Manage>(&body){Ok(m)=>m,Err(_)=>return external_error(super::external::Error{code:422,message:"Invalid management JSON"})};
+    external_transaction(a,move|s|Ok(s.manage(request))).await
+}
+async fn sources(State(a):State<App>)->Json<Value> {
+    let mut sources=super::data::sources();sources.as_array_mut().unwrap().extend(a.engine.external.snapshot().sources());Json(sources)
 }
 async fn session(State(a): State<App>, Json(v): Json<Value>) -> Response {
     if v.get("token").and_then(Value::as_str) != Some(&a.token) {
@@ -553,6 +608,68 @@ async fn draft(State(a): State<App>, Json(v): Json<Draft>) -> Api<Json<Value>> {
     b.scripts = v.scripts;
     let rev = a.engine.replace(v.revision, b)?;
     Ok(Json(json!({"revision":rev})))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneUpdate {
+    revision:u64,
+    action:SceneAction,
+    #[serde(default)] id:String,
+    #[serde(default)] name:String,
+    #[serde(default)] order:Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all="snake_case")]
+enum SceneAction { New, Copy, Rename, Delete, Reorder, Preview, Default }
+async fn scenes(State(a):State<App>,Json(v):Json<SceneUpdate>)->Api<Json<Value>> {
+    let mut b=a.engine.state.lock().unwrap().draft.clone();
+    let mut p=b.scene_project();
+    match v.action {
+        SceneAction::New | SceneAction::Copy => {
+            let source=if matches!(v.action,SceneAction::Copy) {
+                p.scenes.iter().find(|e|e.id==v.id).context("Unknown scene")?.source.clone()
+            } else {
+                let mut scene=Scene::parse(&Bundle::zen().source)?;scene.name="新场景".into();scene.components.clear();
+                toml::to_string_pretty(&scene).map_err(anyhow::Error::from)?
+            };
+            let id=format!("scene-{:016x}",rand::random::<u64>());
+            p.scenes.push(super::scenes::Entry{id:id.clone(),name:if v.name.is_empty(){"新场景".into()}else{v.name},source});
+            b.scenes=Some(p);b.select_scene(&id)?;
+        },
+        SceneAction::Preview=>{b.select_scene(&v.id)?;},
+        SceneAction::Rename=>{p.scenes.iter_mut().find(|e|e.id==v.id).context("Unknown scene")?.name=v.name;b.scenes=Some(p);},
+        SceneAction::Delete=>{
+            if !(p.scenes.len()>1 && p.scenes.iter().any(|e|e.id==v.id)) {return Err(anyhow::anyhow!("Cannot delete the last/unknown scene").into());}
+            p.scenes.retain(|e|e.id!=v.id);
+            if p.default==v.id {p.default=p.scenes[0].id.clone();}
+            if p.preview==v.id {p.preview=p.default.clone();b.source=p.scenes.iter().find(|e|e.id==p.preview).unwrap().source.clone();}
+            p.rules.retain(|r|r.target!=v.id);b.scenes=Some(p);
+        },
+        SceneAction::Default=>{p.default=v.id;b.scenes=Some(p);},
+        SceneAction::Reorder=>{
+            if v.order.len()!=p.scenes.len() {return Err(anyhow::anyhow!("Incomplete scene order").into());}
+            let mut ordered=Vec::new();
+            for id in v.order {let i=p.scenes.iter().position(|e|e.id==id).context("Duplicate/unknown scene order")?;ordered.push(p.scenes.remove(i));}
+            p.scenes=ordered;b.scenes=Some(p);
+        }
+    }
+    let revision=a.engine.replace(v.revision,b)?;
+    {let s=a.engine.state.lock().unwrap();s.draft.save_snapshot(&s.data_dir.join("draft.zip"))?;}
+    Ok(Json(json!({"revision":revision})))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaybackUpdate { #[serde(default)] scene:Option<String>, #[serde(default)] hold:bool }
+async fn playback(State(a):State<App>,Json(v):Json<PlaybackUpdate>)->Api<Json<Value>> {
+    a.engine.switch_scene(v.scene,v.hold)?;Ok(Json(json!({"ok":true})))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RulesUpdate {revision:u64,rules:Vec<super::scenes::Rule>,minimum_dwell_seconds:u32}
+async fn rules(State(a):State<App>,Json(v):Json<RulesUpdate>)->Api<Json<Value>> {
+    let mut b=a.engine.state.lock().unwrap().draft.clone();let mut p=b.scene_project();
+    p.rules=v.rules;p.minimum_dwell_seconds=v.minimum_dwell_seconds;b.scenes=Some(p);
+    let revision=a.engine.replace(v.revision,b)?;Ok(Json(json!({"revision":revision})))
 }
 #[derive(Deserialize)]
 struct Layout {
@@ -621,7 +738,9 @@ async fn import(
 ) -> Api<Json<Value>> {
     let rev = q.get("revision").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut b = Bundle::import(&body)?;
-    super::migrate::upgrade(&mut b)?;
+    b.add_external_components()?;
+    if b.scenes.is_none() {super::migrate::upgrade(&mut b)?;}
+    for entry in &b.scene_project().scenes {Scene::parse(&entry.source)?;}
     let revision = a.engine.replace(rev, b)?;
     Ok(Json(json!({"revision":revision})))
 }
@@ -702,6 +821,15 @@ async fn output(State(a): State<App>, Json(v): Json<Value>) -> Api<Json<Value>> 
     }
     s.output_requested = enabled;
     Ok(Json(json!({"ok":true})))
+}
+async fn set_acceleration(
+    State(a): State<App>,
+    Json(settings): Json<super::acceleration::Settings>,
+) -> Api<Json<Value>> {
+    let mut s=a.engine.state.lock().unwrap();
+    settings.save(&s.data_dir)?;
+    s.acceleration=settings;
+    Ok(Json(serde_json::to_value(settings).unwrap()))
 }
 async fn ui(State(a): State<App>) -> Json<Value> {
     Json(serde_json::to_value(&a.engine.state.lock().unwrap().ui).unwrap())

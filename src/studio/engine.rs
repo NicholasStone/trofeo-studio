@@ -31,6 +31,8 @@ pub struct Frame {
 }
 pub struct State {
     pub draft: Bundle,
+    pub applied: Option<Bundle>,
+    pub playback: super::scenes::Playback,
     pub revision: u64,
     pub saved_revision: u64,
     pub valid_revision: Option<u64>,
@@ -46,6 +48,9 @@ pub struct State {
     pub output_status: String,
     pub display: super::display::Settings,
     pub ui: super::theme::UiSettings,
+    pub acceleration: super::acceleration::Settings,
+    pub encoding_status: super::acceleration::Status,
+    pub gpu_status: super::acceleration::Status,
     pub media_players: Arc<Mutex<super::media_players::Players>>,
     pub location: Arc<Mutex<super::location::Settings>>,
     pub apply_request: Option<u64>,
@@ -54,6 +59,7 @@ pub struct State {
     pub data_dir: PathBuf,
     pub workspace: Option<PathBuf>,
     pub disk_conflict: bool,
+    pub workspace_stamp: Option<u64>,
     pub preview_clients: u32,
     pub presentation_enabled: bool,
 }
@@ -63,13 +69,16 @@ pub struct Engine {
     pub stop: Arc<AtomicBool>,
     project_io: Arc<Mutex<()>>,
     pub native_location: Arc<super::location::Native>,
+    pub external: Arc<super::external::Runtime>,
 }
 pub struct Workers {
+    external: Option<thread::JoinHandle<()>>,
     render: Option<thread::JoinHandle<()>>,
     usb: Option<thread::JoinHandle<()>>,
 }
 impl Workers {
     pub fn join(mut self) {
+        if let Some(t) = self.external.take() { let _ = t.join(); }
         if let Some(t) = self.render.take() {
             let _ = t.join();
         }
@@ -81,9 +90,12 @@ impl Workers {
 impl Engine {
     pub fn start(bundle: Bundle, data_dir: PathBuf, demo: bool) -> Result<(Self, Workers)> {
         bundle.validate_size()?;
+        let external=Arc::new(super::external::Runtime::new(data_dir.clone())?);
         let e = Self {
             state: Arc::new(Mutex::new(State {
                 draft: bundle,
+                applied: None,
+                playback: Default::default(),
                 revision: 1,
                 saved_revision: 1,
                 valid_revision: None,
@@ -99,6 +111,9 @@ impl Engine {
                 output_status: "已停止".into(),
                 display: super::display::Settings::load(&data_dir),
                 ui: super::theme::UiSettings::load(&data_dir),
+                acceleration: super::acceleration::Settings::load(&data_dir),
+                encoding_status: super::acceleration::Status::new(super::acceleration::Health::Unavailable,"pending","等待编码"),
+                gpu_status: super::acceleration::Status::new(super::acceleration::Health::Unavailable,"cached_cpu","等待毛玻璃组件"),
                 media_players: Arc::new(Mutex::new(super::media_players::Players::load(&data_dir))),
                 location: Arc::new(Mutex::new(super::location::Settings::load(&data_dir))),
                 apply_request: None,
@@ -107,12 +122,14 @@ impl Engine {
                 data_dir,
                 workspace: None,
                 disk_conflict: false,
+                workspace_stamp: None,
                 preview_clients: 0,
                 presentation_enabled: true,
             })),
             stop: Arc::new(AtomicBool::new(false)),
             project_io: Arc::new(Mutex::new(())),
             native_location: Arc::default(),
+            external,
         };
         // Font/renderer setup errors are startup errors, not silent worker death.
         let renderer = Renderer::new()?;
@@ -124,9 +141,11 @@ impl Engine {
         let usb = thread::Builder::new()
             .name("studio-usb".into())
             .spawn(move || u.usb())?;
+        let external=e.external.watch(e.stop.clone())?;
         Ok((
             e,
             Workers {
+                external: Some(external),
                 render: Some(render),
                 usb: Some(usb),
             },
@@ -135,8 +154,18 @@ impl Engine {
     pub fn view(&self) -> Value {
         let s = self.state.lock().unwrap();
         json!({"revision":s.revision,"saved_revision":s.saved_revision,"valid_revision":s.valid_revision,"applied_revision":s.applied_revision,
+            "scenes":s.draft.scene_project(),"playback":s.playback,"applied_scenes":s.applied.as_ref().map(|b|b.scene_project().scenes.into_iter().map(|e|json!({"id":e.id,"name":e.name})).collect::<Vec<_>>()).unwrap_or_default(),
             "source":s.draft.source,"scripts":s.draft.scripts,"assets":s.draft.assets.keys().collect::<Vec<_>>(),"scene":Scene::parse(&s.draft.source).ok(),
-            "components":s.metadata,"diagnostics":s.diagnostics,"demo":s.demo,"audio_enabled":s.audio_enabled,"output":{"requested":s.output_requested,"status":s.output_status},"display":s.display.view(),"ui":s.ui,"media_players":s.media_players.lock().unwrap().view(),"location":self.native_location.view(&s.location.lock().unwrap()),"render_ms":s.render_ms,"data":s.values,"workspace":s.workspace,"disk_conflict":s.disk_conflict,"frame_seq":s.live.as_ref().map(|f|f.seq),"preview_clients":s.preview_clients})
+            "components":s.metadata,"diagnostics":s.diagnostics,"demo":s.demo,"audio_enabled":s.audio_enabled,"output":{"requested":s.output_requested,"status":s.output_status},"display":s.display.view(),"ui":s.ui,"media_players":s.media_players.lock().unwrap().view(),"location":self.native_location.view(&s.location.lock().unwrap()),"acceleration":{"settings":s.acceleration,"encoding":s.encoding_status,"gpu":s.gpu_status},"render_ms":s.render_ms,"data":s.values,"workspace":s.workspace,"disk_conflict":s.disk_conflict,"frame_seq":s.live.as_ref().map(|f|f.seq),"preview_clients":s.preview_clients})
+    }
+    pub fn switch_scene(&self, id:Option<String>, hold:bool) -> Result<()> {
+        let mut s=self.state.lock().unwrap();
+        let applied=s.applied.as_ref().ok_or_else(||anyhow::anyhow!("Apply a project first"))?;
+        if let Some(id)=id {
+            ensure!(applied.scene_project().scenes.iter().any(|e|e.id==id), "Scene is not applied");
+            s.playback.manual(id,hold,super::scenes::now_ms());
+        } else {s.playback.manual_hold=false;s.playback.switched_at_ms=0;}
+        s.playback.save(&s.data_dir)?; Ok(())
     }
     pub fn replace(&self, revision: u64, bundle: Bundle) -> Result<u64> {
         bundle.validate_size()?;
@@ -175,11 +204,13 @@ impl Engine {
         };
         bundle.save_snapshot(&dir.join("project.zip"))?;
         bundle.save_snapshot(&dir.join("draft.zip"))?;
-        if let Some(path) = workspace {
-            bundle.write_directory(&path)?;
+        if let Some(path) = &workspace {
+            bundle.write_directory(path)?;
         }
+        let stamp=workspace.as_ref().map(|p|Bundle::stamp(p)).transpose()?;
         let mut s = self.state.lock().unwrap();
         s.saved_revision = rev;
+        s.workspace_stamp=stamp;
         s.disk_conflict = false;
         Ok(())
     }
@@ -193,8 +224,11 @@ impl Engine {
         Ok(())
     }
     fn run(&self, mut renderer: Renderer) {
+        let mut encoder=super::jpeg::Encoder::default();
+        let mut acceleration=None;
         let mut draft: Option<(u64, Bundle, SceneVm)> = None;
         let mut live: Option<(u64, Bundle, SceneVm)> = None;
+        let mut live_scene=String::new();
         let mut seen = 0;
         let mut seq = 0;
         let (players, location) = {
@@ -208,25 +242,29 @@ impl Engine {
         let mut recovered = 0;
         let mut last_recovery = Instant::now();
         let mut last_disk = Instant::now();
-        let mut disk_stamp = None;
         let restore = self.state.lock().unwrap().data_dir.join("applied.zip");
         if let Ok(bundle) = Bundle::from_snapshot(&restore) {
-            if let Ok(vm) = SceneVm::new(&bundle) {
-                let mut s = self.state.lock().unwrap();
-                let rev = if bundle.source == s.draft.source
-                    && bundle.scripts == s.draft.scripts
-                    && bundle.assets == s.draft.assets
-                {
-                    1
-                } else {
-                    0
-                };
-                s.applied_revision = Some(rev);
-                live = Some((rev, bundle, vm));
+            let project=bundle.scene_project();
+            let playback=super::scenes::Playback::load(restore.parent().unwrap(),&project);
+            if let Ok(selected)=bundle.scene_bundle(&playback.current) {
+                if let Ok(vm)=SceneVm::new(&selected) {
+                    let mut s=self.state.lock().unwrap();
+                    let rev=if bundle.same_project(&s.draft) {1}else{0};
+                    live_scene=playback.current.clone();s.playback=playback;
+                    s.applied=Some(bundle);s.applied_revision=Some(rev);
+                    live=Some((rev,selected,vm));
+                }
             }
         }
         while !self.stop.load(Ordering::Relaxed) {
             let start = Instant::now();
+            let settings=self.state.lock().unwrap().acceleration;
+            let acceleration_changed=acceleration!=Some(settings);
+            if acceleration_changed {
+                encoder.configure(settings.encoding);
+                renderer.configure_gpu(settings.gpu);
+                acceleration=Some(settings);
+            }
             let dt = last_tick.elapsed().as_secs_f64();
             last_tick = start;
             if {
@@ -265,12 +303,11 @@ impl Engine {
                     let path = self.state.lock().unwrap().workspace.clone();
                     if let Some(path) = path {
                         if let Ok(stamp) = Bundle::stamp(&path) {
+                            let disk_stamp=self.state.lock().unwrap().workspace_stamp;
                             if disk_stamp.is_some() && disk_stamp != Some(stamp) {
                                 if let Ok(b) = Bundle::load(&path) {
                                     let mut s = self.state.lock().unwrap();
-                                    if b.source != s.draft.source
-                                        || b.scripts != s.draft.scripts
-                                        || b.assets != s.draft.assets
+                                    if !b.same_project(&s.draft)
                                     {
                                         if s.revision == s.saved_revision {
                                             s.draft = b;
@@ -283,7 +320,7 @@ impl Engine {
                                     }
                                 }
                             }
-                            disk_stamp = Some(stamp);
+                            self.state.lock().unwrap().workspace_stamp=Some(stamp);
                         }
                     }
                 }
@@ -318,7 +355,8 @@ impl Engine {
                     s.data_dir.clone(),
                 )
             };
-            let media_needed = media_consumed
+            let media_rule = self.state.lock().unwrap().applied.as_ref().is_some_and(|b|b.scene_project().rules.iter().any(|r|r.enabled && matches!(r.trigger,super::scenes::Trigger::Media{..})));
+            let media_needed = media_rule || media_consumed
                 && ((!demo
                     && draft
                         .as_ref()
@@ -358,21 +396,27 @@ impl Engine {
             self.native_location.needed.store(active.iter().any(|q| q.use_device_location), Ordering::Relaxed);
             data.set_weather(queries, active);
             data.set_audio(audio_enabled);
-            let values = data.collect(demo);
+            let external=self.external.snapshot();
+            let external_now=super::external::now_ms();
+            let mut values = data.collect(demo);
+            external.insert(&mut values,external_now);
+            let mut external_sampled=false;
             let t = boot.elapsed().as_secs_f64();
             if let Some((rev, bundle, vm)) = &draft {
                 let needs_preview = {
                     let s = self.state.lock().unwrap();
                     s.preview_clients > 0
+                        || acceleration_changed
                         || s.preview
                             .as_ref()
                             .map(|f| f.revision != revision)
                             .unwrap_or(true)
                 };
                 if *rev == revision && needs_preview {
+                    external_sampled=true;
                     let result = renderer.render(vm, bundle, &values, t, dt).and_then(|r| {
                         Ok((
-                            jpeg(&r.pixmap, vm.scene.render.jpeg_quality)?,
+                            encoder.encode(&r.pixmap, vm.scene.render.jpeg_quality)?,
                             r.errors,
                             Arc::new(r.pixmap),
                         ))
@@ -414,17 +458,31 @@ impl Engine {
                         };
                         if valid {
                             let result = (|| -> Result<SceneVm> {
-                                let vm = SceneVm::new(bundle)?;
-                                let trial = renderer.render(&vm, bundle, &values, t, dt)?;
-                                ensure!(trial.errors.is_empty(), "{}", trial.errors.join("\n"));
+                                let project=bundle.scene_project();
+                                // Applying validates every scene, including unselected drafts.
+                                for entry in &project.scenes {
+                                    let b=bundle.scene_bundle(&entry.id)?;
+                                    let vm=SceneVm::new(&b)?;
+                                    let trial=renderer.render(&vm,&b,&values,t,dt)?;
+                                    ensure!(trial.errors.is_empty(), "Scene {}: {}",entry.name,trial.errors.join("\n"));
+                                }
+                                let selected=bundle.scene_bundle(&project.default)?;
+                                let vm=SceneVm::new(&selected)?;
                                 let dir = self.state.lock().unwrap().data_dir.clone();
                                 bundle.save_snapshot(&dir.join("applied.zip"))?;
                                 Ok(vm)
                             })();
                             match result {
                                 Ok(vm) => {
-                                    live = Some((*rev, bundle.clone(), vm));
-                                    self.state.lock().unwrap().applied_revision = Some(*rev);
+                                    let project=bundle.scene_project();
+                                    live_scene=project.default.clone();
+                                    let selected=bundle.scene_bundle(&live_scene).unwrap();
+                                    live = Some((*rev, selected, vm));
+                                    let mut s=self.state.lock().unwrap();
+                                    s.applied=Some(bundle.clone());s.applied_revision=Some(*rev);
+                                    s.playback=super::scenes::Playback{current:live_scene.clone(),source:"default".into(),switched_at_ms:super::scenes::now_ms(),..Default::default()};
+                                    s.live=None;
+                                    if let Err(e)=s.playback.save(&s.data_dir) {s.diagnostics.push(format!("Playback state: {e}"));}
                                 }
                                 Err(e) => self
                                     .state
@@ -438,21 +496,42 @@ impl Engine {
                 }
             }
             // Actual playback always receives live data, even when the editor previews demo data.
-            let live_values = if demo && live.is_some() {
+            let mut live_values = if demo && live.is_some() {
                 data.collect(false)
             } else {
                 values.clone()
             };
+            external.insert(&mut live_values,external_now);
+            let next = {
+                use chrono::Timelike;
+                let mut s=self.state.lock().unwrap();
+                if let Some(applied)=s.applied.as_ref() {
+                    let project=applied.scene_project();
+                    let before=s.playback.clone();let now=chrono::Local::now();
+                    s.playback.tick(&project,&live_values,(now.hour()*60+now.minute()) as u16,super::scenes::now_ms());
+                    let mut persisted=before;persisted.reasons=s.playback.reasons.clone();
+                    if persisted!=s.playback {if let Err(e)=s.playback.save(&s.data_dir) {s.diagnostics.push(format!("Playback state: {e}"));}}
+                    if s.playback.current!=live_scene {Some((s.applied_revision.unwrap_or(0),s.applied.as_ref().unwrap().clone(),s.playback.current.clone()))} else {None}
+                } else {None}
+            };
+            if let Some((rev,bundle,id))=next {
+                let result=bundle.scene_bundle(&id).and_then(|b|Ok((SceneVm::new(&b)?,b)));
+                match result {
+                    Ok((vm,b))=>{live=Some((rev,b,vm));live_scene=id;self.state.lock().unwrap().live=None;},
+                    Err(e)=>self.state.lock().unwrap().diagnostics.push(format!("Switch: {e:#}")),
+                }
+            }
             if let Some((rev, bundle, vm)) = &live {
                 let display = self.state.lock().unwrap().display;
                 let brightness = display.effective_now();
                 let needs_live = {
                     let s = self.state.lock().unwrap();
-                    (s.output_requested && !s.display.screen_off_now())
+                    !s.display.screen_off_now() && (acceleration_changed || s.output_requested
                         || s.preview_clients > 0
-                        || s.live.as_ref().map(|f| f.revision != *rev).unwrap_or(true)
+                        || s.live.as_ref().map(|f| f.revision != *rev).unwrap_or(true))
                 };
                 if needs_live {
+                    external_sampled=true;
                     match renderer
                         .render(vm, bundle, &live_values, t, dt)
                         .and_then(|mut r| {
@@ -460,7 +539,7 @@ impl Engine {
                             let output = if vm.scene.canvas.rotation == 0 {
                                 None
                             } else {
-                                Some(jpeg(
+                                Some(encoder.encode(
                                     &super::render::rotate_output(
                                         &r.pixmap,
                                         vm.scene.canvas.rotation,
@@ -468,7 +547,7 @@ impl Engine {
                                     vm.scene.render.jpeg_quality,
                                 )?)
                             };
-                            Ok((jpeg(&r.pixmap, vm.scene.render.jpeg_quality)?, output))
+                            Ok((encoder.encode(&r.pixmap, vm.scene.render.jpeg_quality)?, output))
                         }) {
                         Ok((bytes, output)) => {
                             seq += 1;
@@ -495,6 +574,9 @@ impl Engine {
             }
             {
                 let mut s = self.state.lock().unwrap();
+                if external_sampled {self.external.consume(&external);}
+                s.encoding_status=encoder.status.clone();
+                s.gpu_status=renderer.gpu.status.clone();
                 s.values = values;
                 s.render_ms = start.elapsed().as_secs_f64() * 1000.;
                 if s.diagnostics.len() > 16 {
@@ -536,7 +618,7 @@ impl Engine {
                 }
                 {
                     let s = self.state.lock().unwrap();
-                    if s.revision != seen || s.apply_request.is_some() || s.display != pacing {
+                    if s.revision != seen || s.apply_request.is_some() || s.display != pacing || s.acceleration != settings || s.playback.current != live_scene {
                         break;
                     }
                 }

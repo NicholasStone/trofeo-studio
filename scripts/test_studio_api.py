@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix='trofeo-studio-test-') as tmp:
         request('project', headers={'Host': 'example.com'}, expected=403)
         check('Cross-site and invalid Host rejected', True)
         s = wait_valid(1)
-        check('Zen template and Lua component metadata load', len(s['scene']['components']) == 6 and len(s['components']) == 12)
+        check('Zen template and Lua component metadata load', len(s['scene']['components']) == 6 and len(s['components']) == 16)
         players = request('media/players')
         check('Common media players are allowed and browser sources are not preapproved', len(players['sources']) >= 20 and all(p['built_in'] and p['allowed'] for p in players['sources']) and 'com.google.chrome' not in players['allowed'])
         request('media/players', 'PUT', {'allowed':['never-seen-app']}, expected=422)

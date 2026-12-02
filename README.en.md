@@ -6,7 +6,11 @@
 
 **This project was 100% written by AI and has not undergone human code review.**
 
-**Version:** `0.11.0` | **License:** `GPL-3.0-or-later`
+**Version:** `0.14.0` | **License:** `GPL-3.0-or-later`
+
+v0.14 adds local typed data ingress with per-app credentials, HTTP/CLI including offline delivery, TTL status, four generic display components and a management/debug panel. Pushes update runtime data without editing projects or controlling scenes/display/USB. See the [API guide](docs/external-api-v1.md) and [v0.14 report](V0_14_REPORT.md).
+
+v0.13 adds multiple scenes with shared project scripts/assets, separate draft preview and applied playback, manual hold, and typed time/media/Agent switching rules. Saving and applying remain project-wide; applying starts the default scene. Legacy projects remain a single scene with no automatic rules. New multi-scene archives require v0.13. See the [Studio guide](STUDIO_README.md#v013-多场景与自动切换) and [v0.13 report](V0_13_REPORT.md).
 
 
 ---

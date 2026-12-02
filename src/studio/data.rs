@@ -260,6 +260,7 @@ impl Collector {
             )
         };
         media.insert(&mut d);
+        if self.media.is_none() {d.insert("media.automation_status".into(),json!("unavailable"));}
         if demo {
             super::lyrics::demo().insert(&mut d, true);
         } else {

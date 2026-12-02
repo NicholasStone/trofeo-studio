@@ -9,13 +9,34 @@ use std::{
 
 pub const MAX_PROJECT_BYTES: usize = 40 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Bundle {
+    #[serde(default)]
+    pub scenes: Option<super::scenes::Project>,
     pub source: String,
     pub scripts: BTreeMap<String, String>,
     #[serde(default)]
     pub assets: BTreeMap<String, Vec<u8>>,
 }
 impl Bundle {
+    pub fn scene_project(&self) -> super::scenes::Project {
+        let mut p=self.scenes.clone().unwrap_or_else(||super::scenes::Project::single(&self.source));
+        if let Some(s)=p.scenes.iter_mut().find(|s|s.id==p.preview) {s.source=self.source.clone();}
+        p
+    }
+    pub fn select_scene(&mut self, id:&str) -> Result<()> {
+        let mut p=self.scene_project();
+        self.source=p.scenes.iter().find(|s|s.id==id).context("Unknown scene")?.source.clone();
+        p.preview=id.into();self.scenes=Some(p);Ok(())
+    }
+    pub fn scene_bundle(&self, id:&str) -> Result<Self> {
+        let mut b=self.clone();b.select_scene(id)?;Ok(b)
+    }
+    pub fn same_project(&self, other:&Self)->bool {
+        self.source==other.source && self.scripts==other.scripts && self.assets==other.assets
+            && serde_json::to_value(self.scene_project()).ok()==serde_json::to_value(other.scene_project()).ok()
+    }
+
     pub fn zen() -> Self {
         let mut scripts = BTreeMap::new();
         scripts.insert(
@@ -66,11 +87,31 @@ impl Bundle {
             "analog.lua".into(),
             include_str!("../../studio-templates/zen/components/analog.lua").into(),
         );
+        for (file,source) in [
+            ("external_text.lua",include_str!("../../studio-templates/zen/components/external_text.lua")),
+            ("external_number.lua",include_str!("../../studio-templates/zen/components/external_number.lua")),
+            ("external_progress.lua",include_str!("../../studio-templates/zen/components/external_progress.lua")),
+            ("external_badge.lua",include_str!("../../studio-templates/zen/components/external_badge.lua")),
+        ] {scripts.insert(file.into(),source.into());}
         Self {
+            scenes: None,
             source: include_str!("../../studio-templates/zen/project.toml").into(),
             scripts,
             assets: BTreeMap::new(),
         }
+    }
+    /// Add optional library scripts without inserting instances or changing custom Lua.
+    pub fn add_external_components(&mut self)->Result<bool> {
+        let metadata=super::lua::descriptors(self)?;
+        let mut changed=false;
+        for (file,source) in Self::zen().scripts.into_iter().filter(|(f,_)|f.starts_with("external_")) {
+            let id=format!("external.{}",file.trim_start_matches("external_").trim_end_matches(".lua"));
+            if metadata.contains_key(&id)||self.scripts.len()>=64 {continue;}
+            let mut target=file.clone();let mut suffix=1;
+            while self.scripts.contains_key(&target) {target=format!("trofeo-{suffix}-{file}");suffix+=1;}
+            self.scripts.insert(target,source);changed=true;
+        }
+        Ok(changed)
     }
     pub fn validate_size(&self) -> Result<()> {
         ensure!(
@@ -78,6 +119,11 @@ impl Bundle {
             "Project limits exceeded"
         );
         let mut total = self.source.len();
+        if self.scenes.is_some() {
+            let project = self.scene_project();
+            project.validate()?;
+            total += serde_json::to_vec(&project)?.len();
+        }
         for (name, source) in &self.scripts {
             ensure!(
                 safe_path(name) && name.ends_with(".lua") && source.len() <= 128 * 1024,
@@ -97,6 +143,7 @@ impl Bundle {
     }
     pub fn load(dir: &Path) -> Result<Self> {
         let mut b = Self {
+            scenes: None,
             source: read_text(&dir.join("project.toml"), 256 * 1024)?,
             scripts: BTreeMap::new(),
             assets: BTreeMap::new(),
@@ -119,6 +166,8 @@ impl Bundle {
             b.assets.insert(n, fs::read(p)?);
             b.validate_size()
         })?;
+        let manifest=dir.join("scenes.json");
+        if manifest.exists() { b.scenes=Some(serde_json::from_str(&read_text(&manifest, 10*1024*1024)?)?); }
         b.validate_size()?;
         Ok(b)
     }
@@ -149,6 +198,8 @@ impl Bundle {
         );
         let mut files = BTreeMap::new();
         files.insert("project.toml".to_string(), self.source.as_bytes().to_vec());
+        if self.scenes.is_some() {files.insert("scenes.json".into(), serde_json::to_vec_pretty(&self.scene_project())?);}
+        else if dir.join("scenes.json").exists() {fs::remove_file(dir.join("scenes.json"))?;}
         for (k, v) in &self.scripts {
             files.insert(format!("components/{k}"), v.as_bytes().to_vec());
         }
@@ -209,6 +260,9 @@ impl Bundle {
         let m = fs::metadata(p)?;
         m.len().hash(&mut h);
         m.modified()?.hash(&mut h);
+        if dir.join("scenes.json").exists() {
+            let m=fs::metadata(dir.join("scenes.json"))?;m.len().hash(&mut h);m.modified()?.hash(&mut h);
+        }
         for folder in ["components", "assets"] {
             let root = dir.join(folder);
             walk(&root, &root, &mut |p, n| {
@@ -228,6 +282,7 @@ impl Bundle {
             .compression_method(zip::CompressionMethod::Deflated);
         w.start_file("project.toml", opts)?;
         w.write_all(self.source.as_bytes())?;
+        if self.scenes.is_some() {w.start_file("scenes.json",opts)?;w.write_all(&serde_json::to_vec(&self.scene_project())?)?;}
         for (name, source) in &self.scripts {
             w.start_file(format!("components/{name}"), opts)?;
             w.write_all(source.as_bytes())?;
@@ -241,16 +296,19 @@ impl Bundle {
     pub fn import(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() <= MAX_PROJECT_BYTES, "Archive too large");
         let mut z = zip::ZipArchive::new(Cursor::new(bytes))?;
-        ensure!(z.len() <= 193, "Too many files");
+        ensure!(z.len() <= 194, "Too many files");
         let mut b = Self {
+            scenes: None,
             source: String::new(),
             scripts: BTreeMap::new(),
             assets: BTreeMap::new(),
         };
         let mut total = 0;
+        let mut seen=std::collections::HashSet::new();
         for i in 0..z.len() {
             let mut f = z.by_index(i)?;
             let name = f.name().to_string();
+            ensure!(seen.insert(name.clone()), "Duplicate archive path");
             ensure!(safe_path(name.trim_end_matches('/')), "Unsafe archive path");
             ensure!(
                 f.unix_mode().unwrap_or(0) & 0o170000 != 0o120000,
@@ -269,6 +327,9 @@ impl Bundle {
             if name == "project.toml" {
                 ensure!(b.source.is_empty(), "Duplicate project.toml");
                 b.source = String::from_utf8(data)?;
+            } else if name == "scenes.json" {
+                ensure!(b.scenes.is_none(), "Duplicate scenes.json");
+                b.scenes=Some(serde_json::from_slice(&data)?);
             } else if let Some(n) = name.strip_prefix("components/") {
                 ensure!(!b.scripts.contains_key(n), "Duplicate script");
                 b.scripts.insert(n.into(), String::from_utf8(data)?);

@@ -268,6 +268,7 @@ impl Widget {
         self.budget.set(0);
         let mut data = BTreeMap::new();
         let mut statuses = BTreeMap::new();
+        let mut sources = BTreeMap::new();
         for (name, path) in &self.instance.bindings {
             let input = &self.descriptor.inputs[name];
             let source = if path == "@default" {
@@ -275,7 +276,8 @@ impl Widget {
             } else {
                 path.as_str()
             };
-            let value = values.get(source).cloned().unwrap_or(Value::Null);
+            let mut value = values.get(source).cloned().unwrap_or(Value::Null);
+            let mut status=values.get(&format!("{source}.status")).and_then(Value::as_str).unwrap_or(if value.is_null(){"unavailable"}else{"ok"});
             if !value.is_null() {
                 let input = &self.descriptor.inputs[name];
                 let compatible = match input.kind.as_str() {
@@ -286,13 +288,12 @@ impl Widget {
                     "boolean" => value.is_boolean(),
                     _ => false,
                 };
-                ensure!(
-                    compatible,
-                    "Input type mismatch: {}.{name}",
-                    self.instance.id
-                );
+                if source.starts_with("external.") && !compatible {value=Value::Null;status="unavailable";} else {
+                    ensure!(compatible,"Input type mismatch: {}.{name}",self.instance.id);
+                }
             }
-            statuses.insert(name, if value.is_null() { "unavailable" } else { "ok" });
+            statuses.insert(name,status);
+            sources.insert(name,json!({"source":values.get(&format!("{source}.source")),"updated_at_ms":values.get(&format!("{source}.updated_at_ms")),"unit":values.get(&format!("{source}.unit"))}));
             data.insert(name, value);
         }
         let mut props = self.instance.props.clone();
@@ -315,7 +316,7 @@ impl Widget {
                 }
             }
         }
-        let ctx=match self.lua.to_value_with(&json!({"props":props,"theme":self.theme,"variant":self.instance.variant.unwrap_or_else(|| SizeVariant::infer(self.instance.width,self.instance.height)),"style":{"background":self.instance.background.as_ref().or(self.descriptor.default_background.as_ref()),"opacity":self.instance.opacity},"data":data,"status":statuses,"size":{"width":self.instance.width,"height":self.instance.height},"time":{"elapsed":elapsed,"dt":dt}}),mlua::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false))?{mlua::Value::Table(t)=>t,_=>unreachable!()};
+        let ctx=match self.lua.to_value_with(&json!({"props":props,"theme":self.theme,"variant":self.instance.variant.unwrap_or_else(|| SizeVariant::infer(self.instance.width,self.instance.height)),"style":{"background":self.instance.background.as_ref().or(self.descriptor.default_background.as_ref()),"opacity":self.instance.opacity},"data":data,"status":statuses,"sources":sources,"size":{"width":self.instance.width,"height":self.instance.height},"time":{"elapsed":elapsed,"dt":dt}}),mlua::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false))?{mlua::Value::Table(t)=>t,_=>unreachable!()};
         ctx.set("state", self.state.clone())?;
         if let Some(f) = &self.update {
             f.call::<()>(ctx.clone())?;

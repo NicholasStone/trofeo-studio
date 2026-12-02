@@ -12,6 +12,7 @@ Third-party code, fonts, palettes and provider identification marks retain their
 | Noto Sans SC | [SIL Open Font License](studio-assets/fonts/OFL.txt); bundled fallback font |
 | Color palettes | Sources and official references in [studio-assets/themes/README.md](studio-assets/themes/README.md); original downloaded scheme files retained |
 | Agent/provider marks | Identifying the corresponding provider; [sources and notices](studio-assets/agents/README.md). These marks remain the property of their owners and are not Trofeo branding or endorsement. |
+| wgpu / pollster | MIT license copies in [studio-assets/licenses](studio-assets/licenses), included in the native app bundle |
 | zstd dependencies | License copies in [studio-assets/licenses](studio-assets/licenses) and included in the native app bundle |
 
 The rendering and editor use tiny-skia, fontdue, mlua/Lua, image, Vue, Konva, CodeMirror, Tauri and other crates/npm packages. Their manifests, lockfiles and upstream notices identify their licenses; the application GPL does not replace third-party licenses.
