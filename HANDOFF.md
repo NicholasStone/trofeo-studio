@@ -1,3 +1,18 @@
+## 2026-12-04：第4轮0.18.3隔离发布验收完成（待监督者目检与现场四步）
+
+- 监督者裁剪合同已落实：25动作统一[71,0,178,175]，摇摆[95,29,236,167]、吹笛子[36,11,273,169]、小提琴[68,29,235,173]；原22段及摇摆沿用共享视口断言，另外两段逐帧查冻结装饰包络。联系表artifacts/release-0183/contact-music.png及逐帧JSON交监督者先目检主体／乐器。
+- 全量25动作／2866帧／97,149,000B（92.65MiB），三段各120帧／12fps，源元数据10042ms、尾差42ms；3359项原基线重建前后零漂移，第七份8200B旧模板快照哈希不变。
+- Rust单线程301 passed／27 ignored／0 failed（JPEG 20ms原断言）、音乐11项、前端27项／构建、cargo check、原生release1项、CLI／原生独立构建、deep/strict验签及25动作／七份legacy／许可包核验全部通过；四dry-run与七合成检查通过。result.json.validation_complete=true，详情CODEX_REPORT.md第4轮。
+- CLI target/pet-0183-cli/release/trofeo-studio；原生target/pet-0183-native/staging-0.18.3/release/bundle/macos/Trofeo Studio.app，154,962,788B（147.78MiB）、arm64/ad-hoc。监督者顺序：目检联系表 → backup → switch → pet-draft-upgrade → live-smoke；旧草稿须匹配8200B／d5be97db…dab6，只一次PUT、未知结果不重试、不save/apply。
+- 本轮未执行真实四步、读写真实实例／API、启动或退出App、写运行包、commit/push；用户原7行保留，initial-handoff.diff不变。原裁剪阻断历史与证据已保存在报告及artifacts/release-0183/。
+
+## 2026-12-04：0.18.2 已推送公开仓库（发布链完成）
+
+- 公开仓库 NicholasStone/trofeo-studio main：8e816b1 → **`baa1eb7615e76b0178fec1174dfded9ddc26251b`**（"v0.18.2: pet companion system, animation packs, subscription usage redesign, music-following pet"），ssh 快进推送，`git ls-remote` 复核一致；非 force、历史未改写、origin 上游未动。
+- 工作仓库开发记录已落：HEAD `73b1465` → **`331f13e`**（"v0.15-v0.18.2: pet companions, animation packs, subscription usage, music-following pet"，3438 files / +9697 −155，含清理后文档），`git diff --check` 零输出。
+- 推送前完成第3轮文档清理与复扫（见下条）：候选即推送的 `baa1eb7`。CI 将随推送触发，Linux/macOS 预期通过（本地全量已过）；Windows 既有 now_playing/windows.rs:101 E0308 维持既定记录不修。
+- 待用户完成：界面启用宠物 media_state → @default（或 media.state）、预览后自行应用、播放音乐观察哼歌。
+
 ## 2026-12-04：第3轮0.18.2发布文档已清理并复扫通过（未推送）
 
 - 新候选`baa1eb7615e76b0178fec1174dfded9ddc26251b`，父提交`8e816b1`；旧候选`ecc7af49805d297ef0c8129d27d8fe3e509e51d9`仅amend一次，作者/作者日期/信息保持，diff --check零输出，副本工作树干净。

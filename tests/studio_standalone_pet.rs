@@ -114,9 +114,16 @@ fn rest_full_segments_nonrepeat_preempt_terminal_once_freeze_and_instances() {
 fn crop_all_frames_safe_four_variants_actual_4x4_rotation_pixels_and_cache() {
     let b=fixture();let m=pet::resolve("dsh",&BTreeMap::new()).unwrap();
     let crops=pet::subject_crops(&m,&b).unwrap();assert_eq!(crops["idle"],crops["working"]);
-    for (a,clip) in &m.clips { let bounds=crops[a]; for f in 0..clip.frames {
+    for (a,clip) in &m.clips { let bounds=crops[a]; assert_eq!(bounds,[71,0,178,175]); for f in 0..clip.frames {
         let im=image::load_from_memory(pet::builtin_asset(&m.frame(a,f)).unwrap()).unwrap().to_rgba8();
-        for (x,y,p) in im.enumerate_pixels(){if p[3]>4 {assert!(x>=bounds[0]&&x<bounds[0]+bounds[2]&&y>=bounds[1]&&y<bounds[1]+bounds[3],"{a}/{f}: {x},{y}");}}
+        // 内置音乐装饰沿用冻结包络；老22段及摇摆舞仍完整包含于共享视口。
+        for (x,y,p) in im.enumerate_pixels(){if p[3]>4 {
+            if let Some([left,top,right,bottom])=match a.as_str(){
+                "idle_flute"=>Some([36,11,273,169]),"idle_violin"=>Some([68,29,235,173]),_=>None,
+            } {
+                assert!(x>=left&&y>=top&&x<right&&y<bottom,"音乐段越界包络 {a}/{f}: {x},{y}");
+            } else {assert!(x>=bounds[0]&&x<bounds[0]+bounds[2]&&y>=bounds[1]&&y<bounds[1]+bounds[3],"{a}/{f}: {x},{y}");}
+        }}
     }}
     let out=std::path::Path::new("artifacts/standalone-pet/pixels");fs::create_dir_all(out).unwrap();
     let mut metrics=Vec::new();let mut r=Renderer::new().unwrap();

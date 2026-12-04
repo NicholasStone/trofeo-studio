@@ -11,8 +11,8 @@ import subprocess
 import sys
 
 root = Path.cwd()
-app = Path(sys.argv[1] if len(sys.argv) > 1 else 'target/codexbar-fit-native/release/bundle/macos/Trofeo Studio.app').resolve()
-cli = Path(sys.argv[2] if len(sys.argv) > 2 else 'target/release/trofeo-studio').resolve()
+app = Path(sys.argv[1] if len(sys.argv) > 1 else 'target/pet-0183-native/staging-0.18.3/release/bundle/macos/Trofeo Studio.app').resolve()
+cli = Path(sys.argv[2] if len(sys.argv) > 2 else 'target/pet-0183-cli/release/trofeo-studio').resolve()
 exe = app / 'Contents/MacOS/trofeo-studio-app'
 source = root / 'studio-assets/pets/dsh'
 original = root / 'artifacts/dsh-pet-source/dsh-pet/assets/webm'
@@ -35,7 +35,10 @@ for clip in manifest['clips'].values():
     assert hashlib.sha256(webm).hexdigest() == clip['source_sha256']
     for binary in binaries.values():
         assert webm not in binary
-for file in [root / 'studio-templates/zen/components/pet.lua', root / 'studio-templates/zen/legacy/pet-unified-v0161.lua', root / 'studio-templates/zen/components/subscription_usage.lua', *sorted((root / 'studio-web/dist').rglob('*'))]:
+legacy_scripts = sorted((root / 'studio-templates/zen/legacy').glob('*.lua'))
+assert len(legacy_scripts) == 7
+assert hashlib.sha256((root / 'studio-templates/zen/legacy/pet-native-v0182.lua').read_bytes()).hexdigest() == 'd5be97dbd426caafa9cd84241ce8a7159c8292e8314cb63643735641396fdab6'
+for file in [root / 'studio-templates/zen/components/pet.lua', root / 'studio-templates/zen/components/subscription_usage.lua', *sorted((root / 'studio-web/dist').rglob('*'))]:
     if file.is_file():
         for name, binary in binaries.items():
             assert file.read_bytes() in binary, (name, file)
@@ -44,12 +47,23 @@ legacy = root / 'studio-assets/pets/dsh-v0171'
 legacy_manifest = json.loads((legacy/'manifest.json').read_text())
 legacy_frames = sum(c['frames'] for c in legacy_manifest['clips'].values())
 assert all(c['fps'] == 12 for c in manifest['clips'].values())
-assert sum(c['frames'] for c in manifest['clips'].values()) == sum(c['frames']*12//c['fps'] for c in legacy_manifest['clips'].values())
+assert len(manifest['clips']) == 25
+assert sum(c['frames'] for c in manifest['clips'].values()) == 2866
+# 老 22 段逐段保留原时长，音乐段另计，不能用总数掩盖旧片段变化。
+for key, clip in legacy_manifest['clips'].items():
+    assert manifest['clips'][key]['frames'] == clip['frames']*12//clip['fps']
+assert manifest['groups']['music'] == ['idle_sway', 'idle_flute', 'idle_violin']
+assert all(manifest['clips'][key]['frames'] == 120 for key in manifest['groups']['music'])
+assert all(manifest['clips'][key]['source_duration_ms'] == 10042 for key in manifest['groups']['music'])
+assert all(clip['crop'] == [71,0,178,175] for clip in manifest['clips'].values())
+assert sum(file.stat().st_size for file in files) <= 96 * 1024**2
 legacy_files = sorted(f for f in legacy.rglob('*') if f.is_file())
 assert {str(f.relative_to(legacy)) for f in legacy_files} == {'manifest.json','NOTICE.txt'} | {f'{a}/{i:03}.png' for a,c in legacy_manifest['clips'].items() for i in range(c['frames'])}
 for f in [*legacy_files,root/'studio-templates/zen/legacy/pet-fit-v0171.lua']:
     for name,binary in binaries.items(): assert f.read_bytes() in binary,(name,str(f))
 assert (app / 'Contents/Resources/licenses/DSH-PET-NOTICE.txt').read_bytes() == (root / 'studio-assets/licenses/DSH-PET-NOTICE.txt').read_bytes()
+for file in legacy_scripts:
+    assert (app / 'Contents/Resources/legacy' / file.name).read_bytes() == file.read_bytes()
 info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
 assert info['CFBundleShortVersionString'] == json.loads((root / 'studio-app/package.json').read_text())['version']
 verify = subprocess.run(['codesign', '--verify', '--deep', '--strict', '--verbose=2', str(app)], text=True, capture_output=True)
@@ -67,7 +81,7 @@ result = {
     'original_webm_hashes_verified': len(manifest['clips']), 'current_lua_and_frontend_exact_match': True,
     'actions': len(manifest['clips']), 'groups': {k: len(v) for k, v in manifest['groups'].items()},
     'source_commit': manifest['source_commit'], 'original_webm_excluded': True,
-    'native_notice_exact_match': True, 'legacy_compatibility_frames': legacy_frames, 'legacy_exact_bytes_present': True, 'app_launched': False,
+    'native_notice_exact_match': True, 'legacy_compatibility_frames': legacy_frames, 'legacy_exact_copies': len(legacy_scripts), 'legacy_exact_bytes_present': True, 'app_launched': False,
 }
 out = Path(sys.argv[3]) if len(sys.argv) > 3 else root / 'artifacts/codexbar-fit/pet-package'
 out.mkdir(parents=True, exist_ok=True)

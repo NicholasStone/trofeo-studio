@@ -6,9 +6,9 @@
 
 **This project was 100% written by AI and has not undergone human code review.**
 
-**Version:** `0.18.2` | **License:** `GPL-3.0-or-later`
+**Version:** `0.18.3` | **License:** `GPL-3.0-or-later`
 
-0.18.2 adds default-enabled `follow_music` and `media_state → media.state`: idle pets alternate idle/idle_hum while music plays. Existing projects require an explicit draft upgrade, enabling the new input binding in the UI, and user application.
+0.18.3 adds swaying, flute and violin animations, bringing the bundled pet to 25 actions and 2,866 frames. Default-enabled `follow_music` uses `media_state → media.state` to select five weighted idle actions during music playback, with complete clips and no consecutive repeats. Existing projects require an explicit draft upgrade, enabling the media input binding in the UI, and user application.
 
 0.18.1 redesigns subscription cards around larger readings and size-specific information budgets, with six optional fields disabled by default.
 
@@ -197,4 +197,4 @@ python3 scripts/test_studio_api.py
   - Protocol reverse engineering: [Lexonight1/thermalright-trcc-linux](https://github.com/Lexonight1/thermalright-trcc-linux)
 - **Acknowledgements**: MacTR, apple_sensors, tiny-skia, fontdue, mlua, MediaRemoteAdapter, MiSans, and NotoSC. Third-party asset licenses are detailed in [NOTICE.md](NOTICE.md) and the respective asset directories.
 
-DSH-PET includes 22 transparent actions (2,506 frames at 12fps) by default: manually add the transparent pet component, with no import required. Seven state pools play complete random clips without consecutive repeats; a shared source-space viewport preserves character scale across actions and keeps full-frame viewing. Selection `dsh` prefers an explicitly imported project pack of the same name; `builtin:dsh` always restores the bundled pack without deleting user assets. Artwork by PC2005-cloud/dsh-pet contributors; character by 上善无形, DeepSeek variant by ZipZipPipe. [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): attribution, non-commercial, share alike. [Source, conversion details and NOTICE](docs/pet-animation-v1.md).
+DSH-PET includes 25 transparent actions (2,866 frames at 12fps) by default: manually add the transparent pet component, with no import required. Seven state pools and three additional music actions play complete random clips without consecutive repeats; a shared source-space viewport preserves character scale across actions and keeps full-frame viewing. Selection `dsh` prefers an explicitly imported project pack of the same name; `builtin:dsh` always restores the bundled pack without deleting user assets. Artwork by PC2005-cloud/dsh-pet contributors; character by 上善无形, DeepSeek variant by ZipZipPipe. [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): attribution, non-commercial, share alike. [Source, conversion details and NOTICE](docs/pet-animation-v1.md).

@@ -65,7 +65,7 @@ fn frame(n: &[Value]) -> u32 {
 }
 
 #[test]
-fn playing_alternates_complete_idle_and_hum_segments_with_more_humming_and_real_pixels() {
+fn playing_weights_five_complete_segments_without_repeats_and_with_real_pixels() {
     let b = fixture(CURRENT);
     let before = b.export().unwrap();
     let vm = SceneVm::new(&b).unwrap();
@@ -85,8 +85,16 @@ fn playing_alternates_complete_idle_and_hum_segments_with_more_humming_and_real_
     for i in 0..40 {
         let first = nodes(&vm, &d, t);
         let a = action(&first).to_string();
-        assert!(matches!(a.as_str(), "idle" | "idle_hum"));
-        assert_eq!(a, if i % 2 == 0 { "idle" } else { "idle_hum" });
+        assert!(matches!(
+            a.as_str(),
+            "idle" | "idle_hum" | "idle_sway" | "idle_flute" | "idle_violin"
+        ));
+        if i < 4 {
+            assert_eq!(a, ["idle", "idle_violin", "idle_sway", "idle"][i]);
+        }
+        if let Some(previous) = sequence.last() {
+            assert_ne!(&a, previous);
+        }
         assert_eq!(frame(&first), 0);
         assert_eq!(first, nodes(&repeat, &d, t));
         let clip = &pet::builtin_manifest().clips[&a];
@@ -127,8 +135,16 @@ fn playing_alternates_complete_idle_and_hum_segments_with_more_humming_and_real_
             .cloned()
             .collect()
     );
-    assert_eq!(sequence.iter().filter(|a| *a == "idle_hum").count(), 20);
-    assert!(old_hums < 20);
+    for (a, count) in [
+        ("idle", 6),
+        ("idle_hum", 11),
+        ("idle_sway", 12),
+        ("idle_flute", 6),
+        ("idle_violin", 5),
+    ] {
+        assert_eq!(sequence.iter().filter(|item| *item == a).count(), count);
+    }
+    assert!(old_hums < sequence.iter().filter(|a| *a == "idle_hum").count());
     assert_eq!(b.export().unwrap(), before);
 }
 
@@ -190,7 +206,7 @@ fn music_transitions_reset_the_pool_immediately_and_restore_every_idle_action() 
     d.insert("media.state".into(), json!("playing"));
     assert_eq!(frame(&nodes(&vm, &d, 3.1)), 0);
     assert_eq!(frame(&nodes(&vm, &d, 3.6)), 6);
-    assert_eq!(action(&nodes(&vm, &d, 18.1)), "idle_hum");
+    assert_eq!(action(&nodes(&vm, &d, 18.1)), "idle_violin");
     // 切歌仍为 playing，不能重置完整片段。
     d.insert("media.title".into(), json!("另一首测试歌曲"));
     assert_eq!(frame(&nodes(&vm, &d, 18.6)), 6);
@@ -220,7 +236,10 @@ fn music_transitions_reset_the_pool_immediately_and_restore_every_idle_action() 
         );
         d.insert("media.state".into(), json!("playing"));
         assert_eq!(frame(&nodes(&vm, &d, t)), 0);
-        assert_eq!(action(&nodes(&vm, &d, t + 15.)), "idle_hum");
+        assert!(matches!(
+            action(&nodes(&vm, &d, t + 15.)),
+            "idle_hum" | "idle_sway" | "idle_flute" | "idle_violin"
+        ));
         t += 16.;
     }
 }
@@ -271,7 +290,7 @@ fn agent_groups_and_terminal_playback_ignore_music_changes_without_replaying_ter
             assert_eq!(frame(&late_nodes), 6);
             d.insert("media.state".into(), json!("playing"));
             assert_eq!(action(&nodes(&vm, &d, end)), "idle");
-            assert_eq!(action(&nodes(&vm, &d, end + 15.)), "idle_hum");
+            assert_eq!(action(&nodes(&vm, &d, end + 15.)), "idle_violin");
             for (i, media) in ["paused", "playing", "stopped", "playing"]
                 .iter()
                 .enumerate()
@@ -287,7 +306,7 @@ fn agent_groups_and_terminal_playback_ignore_music_changes_without_replaying_ter
     let vm = SceneVm::new(&b).unwrap();
     let mut d = BTreeMap::from([("media.state".into(), json!("playing"))]);
     nodes(&vm, &d, 0.);
-    assert_eq!(action(&nodes(&vm, &d, 15.)), "idle_hum");
+    assert_eq!(action(&nodes(&vm, &d, 15.)), "idle_violin");
     d.insert("agents.any.state".into(), json!("running"));
     assert_eq!(action(&nodes(&vm, &d, 15.1)), "working");
     d.insert("agents.any.needs_attention".into(), json!(true));
@@ -320,7 +339,7 @@ fn media_default_binding_is_independent_of_provider_and_manual_binding_is_respec
             nodes(&vm, &d, 0.);
             assert_eq!(
                 action(&nodes(&vm, &d, 15.)),
-                "idle_hum",
+                "idle_violin",
                 "{provider} {binding}"
             );
             d.insert(format!("agents.{provider}.state"), json!("running"));
@@ -339,7 +358,7 @@ fn media_default_binding_is_independent_of_provider_and_manual_binding_is_respec
         ("agents.any.state".into(), json!("error")),
     ]);
     nodes(&vm, &d, 0.);
-    assert_eq!(action(&nodes(&vm, &d, 15.)), "idle_hum");
+    assert_eq!(action(&nodes(&vm, &d, 15.)), "idle_violin");
 }
 
 #[test]
@@ -467,7 +486,7 @@ fn music_playback_hold_and_blackout_resume_use_only_the_frozen_animation_clock()
     assert_eq!(start, nodes(&vm, &d, 1_000_000.));
     d.insert("studio.animation_elapsed".into(), json!(15.));
     let hum = nodes(&vm, &d, 1_000_001.);
-    assert_eq!(action(&hum), "idle_hum");
+    assert_eq!(action(&hum), "idle_violin");
     assert_eq!(frame(&hum), 0);
     d.insert("studio.animation_elapsed".into(), json!(15.5));
     let playing = nodes(&vm, &d, 1_000_002.);
@@ -480,13 +499,13 @@ fn music_playback_hold_and_blackout_resume_use_only_the_frozen_animation_clock()
     assert_eq!(held, nodes(&vm, &d, 3_000_000.));
     d.insert("studio.animation_elapsed".into(), json!(30.));
     let resumed = nodes(&vm, &d, 3_000_001.);
-    assert_eq!(action(&resumed), "idle");
+    assert_eq!(action(&resumed), "idle_sway");
     assert_eq!(frame(&resumed), 0);
     assert!(vm.animated());
     // 迟到 tick 只选一次，不积压补播。
     d.insert("studio.animation_elapsed".into(), json!(1_000_000.25));
     let late = nodes(&vm, &d, 3_000_002.);
-    assert_eq!(action(&late), "idle_hum");
+    assert_eq!(action(&late), "idle");
     assert_eq!(late, nodes(&vm, &d, 4_000_000.));
 }
 
@@ -516,4 +535,80 @@ fn exact_migration_targets_and_old_project_scripts_are_unchanged() {
         let custom = format!("{source}\n-- 保留用户定制\n");
         assert_eq!(pet::component_source(&custom), custom);
     }
+}
+
+#[test]
+fn music_weights_apply_to_each_eligible_pool_and_never_repeat_the_previous_clip() {
+    let vm = SceneVm::new(&fixture(CURRENT)).unwrap();
+    let d = BTreeMap::from([("media.state".into(), json!("playing"))]);
+    let weights = BTreeMap::from([
+        ("idle", 2),
+        ("idle_hum", 5),
+        ("idle_sway", 5),
+        ("idle_flute", 1),
+        ("idle_violin", 1),
+    ]);
+    let mut transitions = BTreeMap::new();
+    let mut previous = String::new();
+    let mut t = 0.;
+    for _ in 0..20_000 {
+        let n = nodes(&vm, &d, t);
+        let current = action(&n);
+        assert!(weights.contains_key(current));
+        if !previous.is_empty() {
+            assert_ne!(current, previous);
+            *transitions
+                .entry((previous.clone(), current.to_string()))
+                .or_insert(0_u32) += 1;
+        }
+        previous = current.to_string();
+        t += pet::builtin_manifest().clips[current].frames as f64 / 12. + 5.;
+    }
+    // 排除上一整段后的条件概率应符合权重，固定种子下容许 3% 采样偏差。
+    for (from, from_weight) in &weights {
+        let total: u32 = transitions
+            .iter()
+            .filter(|((a, _), _)| a == from)
+            .map(|(_, n)| n)
+            .sum();
+        assert!(total > 1000);
+        for (to, weight) in &weights {
+            if from == to {
+                continue;
+            }
+            let actual = transitions[&(from.to_string(), to.to_string())] as f64 / total as f64;
+            let expected = *weight as f64 / (14 - from_weight) as f64;
+            assert!(
+                (actual - expected).abs() < 0.03,
+                "{from} -> {to}: {actual} / {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn copied_0182_applied_template_keeps_two_clip_music_pool_without_bundle_migration() {
+    let source = include_str!("../studio-templates/zen/legacy/pet-native-v0182.lua");
+    assert_eq!(source.len(), 8200);
+    assert_eq!(pet::component_source(source), source);
+    let mut b = fixture(source);
+    let original = b.export().unwrap();
+    assert!(!migrate::upgrade(&mut b).unwrap());
+    let vm = SceneVm::new(&b).unwrap();
+    let d = BTreeMap::from([("media.state".into(), json!("playing"))]);
+    let mut t = 0.;
+    for i in 0..40 {
+        let n = nodes(&vm, &d, t);
+        assert_eq!(action(&n), if i % 2 == 0 { "idle" } else { "idle_hum" });
+        assert_eq!(frame(&n), 0);
+        t += pet::builtin_manifest().clips[action(&n)].frames as f64 / 12. + 5.;
+    }
+    let old = SceneVm::new(&b).unwrap();
+    let new = SceneVm::new(&fixture(CURRENT)).unwrap();
+    for f in 0..960 {
+        let t = f as f64 / 12.;
+        let data = BTreeMap::from([("media.state".into(), json!("paused"))]);
+        assert_eq!(nodes(&new, &data, t), nodes(&old, &data, t));
+    }
+    assert_eq!(b.export().unwrap(), original);
 }

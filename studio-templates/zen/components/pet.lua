@@ -8,7 +8,7 @@ return {
  properties={
   pet={type="pet",label="宠物素材",default="dsh"},
   react_to_agents={type="boolean",label="响应 Agent（关闭后独立运行）",default=true},
-  follow_music={type="boolean",label="跟随音乐哼歌",default=true},
+  follow_music={type="boolean",label="跟随音乐",default=true},
   provider={type="enum",label="Agent",default="any",options={"any","dsh","codex","kimi","claude","cursor"}},
   framing={type="enum",label="画面范围",default="自动主体裁剪",options={"自动主体裁剪","完整画面"}},
   fit={type="enum",label="图片适配",default="contain",options={"contain","cover"}},
@@ -46,7 +46,7 @@ return {
    end
   end
   if s.terminal_done then group=nil end
-  -- 仅有分组且含哼歌片段的待机池跟随音乐；旧 v1 混合池保持原样。
+  -- 音乐动作只进播放中的待机池；普通 idle 分组与旧 v1 混合池保持原样。
   -- Agent 和第三方独占期间音乐不参与 identity，避免打断当前动作。
   local music=not group and not exclusive and c.props.follow_music and c.data.media_state=="playing" and pet.groups and pet.groups.idle and pet.clips.idle_hum~=nil or false
   local identity=agent_identity..":"..tostring(music)
@@ -65,6 +65,12 @@ return {
    pool={"idle"}
   elseif pet.groups and pet.groups.idle then
    pool=music and {"idle","idle_hum"} or pet.groups.idle
+   if music then
+    -- 旧素材可能只有哼歌；仅加入其实际提供的音乐片段。
+    for _,a in ipairs({"idle_sway","idle_flute","idle_violin"}) do
+     if pet.clips[a] then pool[#pool+1]=a end
+    end
+   end
   else
    -- v1 projects without groups retain their neutral mixed rest motions.
    pool={"idle"}
@@ -98,7 +104,19 @@ return {
    for i,a in ipairs(pool) do if a==action then old=i end end
    s.rng=(s.rng*16807)%2147483647
    local index=1
-   if #pool>1 then
+   if music then
+    -- 从候选中移除刚播完的整段，再按 5/5/2/1/1 权重抽取，避免相邻重播。
+    local weights={idle_hum=5,idle_sway=5,idle=2,idle_flute=1,idle_violin=1}
+    local total=0
+    for _,a in ipairs(pool) do if a~=action then total=total+weights[a] end end
+    local pick=1+s.rng%total
+    for i,a in ipairs(pool) do
+     if a~=action then
+      pick=pick-weights[a]
+      if pick<=0 then index=i break end
+     end
+    end
+   elseif #pool>1 then
     index=1+s.rng%(#pool-1)
     if index>=old then index=index+1 end
    end

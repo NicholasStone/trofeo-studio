@@ -474,10 +474,11 @@ fn all_frames_safe_rgba_all_actions_sizes_rotations_actual_4x4_and_budget() {
     for pool in m.groups.values() { assert!(pool.len() >= 2); }
     let out = std::path::PathBuf::from(std::env::var("TROFEO_TEST_OUTPUT").unwrap_or_else(|_| "artifacts/pet-visual-consistency/pixels".into())); fs::create_dir_all(&out).unwrap();
     let mut renderer = Renderer::new().unwrap(); let mut metrics = Vec::new(); let mut total = 0; let mut frames = 0;
-    let states = [("idle", "idle"), ("thinking", "thinking"), ("working", "running"), ("result", "reviewing"), ("waiting", "waiting_input"), ("success", "completed"), ("error", "error")];
+    let states = [("idle", "idle"), ("thinking", "thinking"), ("working", "running"), ("result", "reviewing"), ("waiting", "waiting_input"), ("success", "completed"), ("error", "error"), ("music", "idle")];
     for (group, state) in states {
         for a in &m.groups[group] {
             let clip = &m.clips[a]; let [cx, cy, cw, ch] = clip.crop.unwrap();
+            assert_eq!(clip.crop, Some([71,0,178,175]), "all actions retain the shared viewport");
             assert_eq!(cx * 2 + cw, 320, "fixed horizontal center");
             assert!((174..=175).contains(&(cy + ch)), "fixed ground");
             let rate = clip.fps as f64;
@@ -489,7 +490,15 @@ fn all_frames_safe_rgba_all_actions_sizes_rotations_actual_4x4_and_budget() {
                 let path = format!("pets/@builtin/dsh/{a}/{f:03}.png"); let bytes = pet::builtin_asset(&path).unwrap();
                 let im = image::load_from_memory(bytes).unwrap(); assert_eq!(im.color(), image::ColorType::Rgba8);
                 let im = im.to_rgba8(); assert!(im.pixels().any(|p| p[3] == 0)); assert!(im.pixels().any(|p| p[3] > 0 && p[3] < 255));
-                for (x, y, p) in im.enumerate_pixels() { if p[3] > 4 { assert!(x >= cx && y >= cy && x < cx+cw && y < cy+ch, "{a}/{f}: {x},{y}"); } }
+                // 音乐段画面可被共享视口截断（装饰音符，以及吹笛子乐句的短暂侧身），
+                // 仅这两段改查冻结包络，几何仍完全相同。
+                for (x, y, p) in im.enumerate_pixels() { if p[3] > 4 {
+                    if let Some([left,top,right,bottom]) = match a.as_str() {
+                        "idle_flute" => Some([36,11,273,169]), "idle_violin" => Some([68,29,235,173]), _ => None,
+                    } {
+                        assert!(x >= left && y >= top && x < right && y < bottom, "音乐段越界包络 {a}/{f}: {x},{y}");
+                    } else { assert!(x >= cx && y >= cy && x < cx+cw && y < cy+ch, "{a}/{f}: {x},{y}"); }
+                } }
                 let rendered = renderer.render(&vm, &minimum, &data(state), f as f64/rate, 1./rate).unwrap();
                 assert!(rendered.errors.is_empty()); assert!(renderer.image_cache_bytes() <= 8*320*180*4);
                 assert!(rendered.pixmap.pixels().iter().filter(|p| p.alpha() == 0).count() > 800_000);
@@ -514,7 +523,7 @@ fn all_frames_safe_rgba_all_actions_sizes_rotations_actual_4x4_and_budget() {
                 let opaque = image.enumerate_pixels().filter(|(_,_,p)| p[3] > 16).collect::<Vec<_>>();
                 let bounds = [opaque.iter().map(|(x,_,_)| *x).min().unwrap(),opaque.iter().map(|(_,y,_)| *y).min().unwrap(),opaque.iter().map(|(x,_,_)| *x).max().unwrap()+1,opaque.iter().map(|(_,y,_)| *y).max().unwrap()+1];
                 let mut metric = json!({"action":a,"state":group,"size":label,"width":w,"height":h,"visible_alpha_pixels":opaque.len(),"occupancy":opaque.len() as f64/(w*h) as f64,"bounds":bounds,"crop":clip.crop});
-                {
+                if group != "music" {
                     // Same source frame and SceneVm against the actual v0.16.0 action crop.
                     let mut old = b.clone(); let src = old.scripts.get_mut("pet.lua").unwrap(); let crop=before_crops[a];
                     *src=src.replace("c.pet_crop[action]", &format!("{{{},{},{},{}}}",crop[0],crop[1],crop[2],crop[3]));
@@ -525,6 +534,8 @@ fn all_frames_safe_rgba_all_actions_sizes_rotations_actual_4x4_and_budget() {
                     let count=old_image.pixels().filter(|p|p[3]>16).count(); metric["previous_visible_alpha_pixels"]=json!(count);
                     if a == group && label == "4x4" { for rotation in [0,90,180,270] { let rotated=rotate_output(&result.pixmap,rotation); assert_eq!(rotated.pixels().iter().filter(|p|p.alpha()>16).count(),opaque.len()); fs::write(out.join(format!("canvas-4x4-{group}-rot{rotation}.png")),png(&rotated).unwrap()).unwrap(); } }
                 }
+                // 新音乐段没有旧版裁剪基线，仍逐段核验四向旋转的可见像素守恒。
+                if group == "music" && label == "4x4" { for rotation in [0,90,180,270] { let rotated=rotate_output(&result.pixmap,rotation); assert_eq!(rotated.pixels().iter().filter(|p|p.alpha()>16).count(),opaque.len()); fs::write(out.join(format!("canvas-4x4-{a}-rot{rotation}.png")),png(&rotated).unwrap()).unwrap(); } }
                 metrics.push(metric);
             }
         }
