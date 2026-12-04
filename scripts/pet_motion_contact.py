@@ -1,4 +1,4 @@
-"""Make supervisor contact sheets from actual Rust-rendered pixel fixtures."""
+"""Render review contact sheets from actual Rust-rendered pixel fixtures."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 import json
