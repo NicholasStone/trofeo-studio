@@ -16,6 +16,9 @@ async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref()==Some("push") {
         return trofeo_lcd::studio::external::cli(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref()==Some("import-pet") {
+        return trofeo_lcd::studio::pet::cli(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     let mut args = std::env::args().skip(1).peekable();
     let mut command = "serve".to_string();
     if args.peek().map(|s| !s.starts_with('-')).unwrap_or(false) {
@@ -72,7 +75,7 @@ async fn main() -> Result<()> {
                 return Ok(());
             }
             "--help" | "-h" => {
-                println!("Trofeo Studio\n  push --help (typed external data; token-file, single value or --stdin)\n  serve [--mode simple|webserver] [--project DIR] [--data-dir DIR] [--port PORT] [--demo] [--no-usb] [--audio] [--start-output]\n  render [--project DIR] [--demo] --output FILE.png\n  switch-scene --data-dir DIR [--scene ID --hold | --auto]\n  agent-hook --provider NAME [--data-dir DIR] < event.json\n  agent-hooks-config --provider codex|claude [--data-dir DIR]\n简洁模式无 HTTP/窗口，播放上次已应用画面；首次运行使用指定项目或 Zen。Studio 独立窗口使用原生 App。");
+                println!("Trofeo Studio\n  import-pet --help (offline local DSH WebM directory)\n  push --help (typed external data; token-file, single value or --stdin)\n  serve [--mode simple|webserver] [--project DIR] [--data-dir DIR] [--port PORT] [--demo] [--no-usb] [--audio] [--start-output]\n  render [--project DIR] [--demo] --output FILE.png\n  switch-scene --data-dir DIR [--scene ID --hold | --auto]\n  agent-hook --provider NAME [--data-dir DIR] < event.json\n  agent-hooks-config --provider codex|claude [--data-dir DIR]\n简洁模式无 HTTP/窗口，播放上次已应用画面；首次运行使用指定项目或 Zen。Studio 独立窗口使用原生 App。");
                 return Ok(());
             }
             _ => bail!("Unknown argument: {arg}"),

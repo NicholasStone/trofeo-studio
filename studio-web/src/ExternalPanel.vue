@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {ref,onMounted,onBeforeUnmount} from 'vue';
+import {ref,computed,onMounted,onBeforeUnmount} from 'vue';
 type Kind='number'|'string'|'boolean'|'array';
 type Field={type:Kind;element_type?:Kind;unit?:string};
 type Row=Field&{key:string};
@@ -9,8 +9,18 @@ const props=defineProps<{request:(path:string,method?:string,body?:unknown)=>Pro
 const emit=defineEmits<{close:[];changed:[];bind:[key:string]}>();
 const apps=ref<App[]>([]),id=ref(''),name=ref(''),editing=ref(false),enabled=ref(true),fields=ref<Row[]>([]);
 const token=ref(''),error=ref(''),busy=ref(false);
+const control=ref({enabled:false,app_id:'',state_field:'',attention_field:''});
+const controlStatus=ref({enabled:false,status:'unavailable',state:'idle',source:null as string|null});
+const controlApp=computed(()=>apps.value.find(a=>a.app_id===control.value.app_id));
+let controlLoaded=false;
 let timer:ReturnType<typeof setInterval>;
-async function refresh(){const result=await props.request('external/apps');apps.value=result.apps;error.value=result.error||'';}
+async function refresh(){const result=await props.request('external/apps');apps.value=result.apps;error.value=result.error||'';const status=await props.request('external/pet-control');controlStatus.value=status;if(!controlLoaded){control.value={enabled:status.enabled,app_id:status.app_id,state_field:status.state_field,attention_field:status.attention_field||''};controlLoaded=true;}}
+async function saveControl(){
+ if(busy.value)return;busy.value=true;error.value='';
+ await props.request('external/pet-control','PUT',{...control.value,attention_field:control.value.attention_field||null})
+  .then(async status=>{controlStatus.value=status;emit('changed');})
+  .catch(e=>{error.value=e.message;}).finally(()=>{busy.value=false;});
+}
 function edit(app?:App){token.value='';editing.value=!!app;id.value=app?.app_id||'';name.value=app?.name||'';enabled.value=app?.enabled??true;fields.value=app?Object.entries(app.fields).map(([key,s])=>({key,...s.declaration})):[];}
 async function action(action:string,app_id=id.value){
  if(busy.value)return;busy.value=true;token.value='';error.value='';
@@ -33,6 +43,25 @@ onBeforeUnmount(()=>{clearInterval(timer);token.value='';});
    <div class="panel-heading"><h2>第三方数据</h2><button aria-label="关闭第三方数据" @click="close">×</button></div>
    <p class="small muted">本机数据推送；接受成功不代表 LCD 或 USB 已发送。推送不保存、应用或切换场景。</p>
    <p v-if="error" class="panel-error" role="alert">{{error}}</p>
+   <section aria-label="第三方独占控制设置">
+    <h3>第三方独占控制</h3>
+    <p class="small muted">开启后，透明宠物和 Agent 状态组件仅响应所选应用的状态。原 Agent 提供方与绑定保留并暂停，退出后恢复；无状态或 TTL 过期时待机。</p>
+    <label class="panel-toggle"><input type="checkbox" aria-label="第三方独占控制" v-model="control.enabled" :disabled="busy">启用第三方独占控制</label>
+    <div class="panel-fields two-columns">
+     <label class="panel-field">获授权应用<select aria-label="独占控制应用" v-model="control.app_id" :disabled="busy" @change="control.state_field='';control.attention_field=''">
+      <option value="">选择应用</option><option v-for="app in apps" :key="app.app_id" :value="app.app_id" :disabled="!app.enabled||app.revoked">{{app.name}} · {{app.app_id}}{{app.revoked?'（已撤销）':!app.enabled?'（已禁用）':''}}</option>
+     </select></label>
+     <label class="panel-field">状态字段（string）<select aria-label="独占状态字段" v-model="control.state_field" :disabled="busy">
+      <option value="">选择字段</option><option v-for="(s,key) in controlApp?.fields" v-show="s.declaration.type==='string'" :key="key" :value="key" :disabled="s.declaration.type!=='string'">{{key}}</option>
+     </select></label>
+     <label class="panel-field">需要关注字段（boolean，可选）<select aria-label="独占关注字段" v-model="control.attention_field" :disabled="busy">
+      <option value="">不使用</option><option v-for="(s,key) in controlApp?.fields" v-show="s.declaration.type==='boolean'" :key="key" :value="key" :disabled="s.declaration.type!=='boolean'">{{key}}</option>
+     </select></label>
+    </div>
+    <p class="small muted" aria-label="独占控制当前状态">{{controlStatus.enabled?'独占中':'未启用'}} · {{labels[controlStatus.status]}} · {{controlStatus.state}} · {{controlStatus.source||'未选择应用'}}</p>
+    <button :disabled="busy||(control.enabled&&(!control.app_id||!control.state_field))" @click="saveControl">保存独占控制设置</button>
+   </section>
+   <div class="panel-divider"></div>
    <div class="external-apps">
     <article v-for="app in apps" :key="app.app_id" :data-external-app="app.app_id">
      <div class="panel-heading"><strong>{{app.name}} · {{app.app_id}}</strong><span>{{app.revoked?'已撤销':app.enabled?'已启用':'已禁用'}}</span></div>

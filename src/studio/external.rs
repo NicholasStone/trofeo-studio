@@ -117,6 +117,30 @@ pub struct Snapshot {
     pub generation: u64,
     #[serde(default)]
     pub apps: BTreeMap<String, Application>,
+    #[serde(default)]
+    pub pet_control: PetControl,
+}
+/// Local management policy, independent of project bindings and application data.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PetControl {
+    pub enabled: bool,
+    #[serde(default)]
+    pub app_id: String,
+    #[serde(default)]
+    pub state_field: String,
+    #[serde(default)]
+    pub attention_field: Option<String>,
+}
+#[derive(Serialize)]
+pub struct PetStatus {
+    #[serde(flatten)]
+    pub config: PetControl,
+    pub status: &'static str,
+    pub state: String,
+    pub needs_attention: bool,
+    pub source: Option<String>,
+    pub updated_at_ms: Option<u64>,
 }
 impl Default for Snapshot {
     fn default() -> Self {
@@ -124,6 +148,7 @@ impl Default for Snapshot {
             schema_version: 1,
             generation: 0,
             apps: BTreeMap::new(),
+            pet_control: PetControl::default(),
         }
     }
 }
@@ -217,6 +242,7 @@ impl Snapshot {
         json!({"app_id":id,"name":a.name,"enabled":a.enabled,"revoked":a.revoked,"fields":fields,"accepted_at":a.accepted_at,"update_id":a.update_id,"consumed_update_id":consumed})
     }
     pub fn insert(&self, values: &mut BTreeMap<String, Value>, now: u64) {
+        values.insert("studio.pet_control".into(), serde_json::to_value(self.pet_control_status(now)).unwrap());
         for (id, a) in &self.apps {
             for (key, f) in &a.fields {
                 let base = format!("external.{id}.{key}");
@@ -253,6 +279,43 @@ impl Snapshot {
                 }
             }
         }
+    }
+    pub fn set_pet_control(&mut self, config: PetControl) -> Result<Value> {
+        if config.enabled {
+            let app = self.apps.get(&config.app_id).filter(|a| a.enabled && !a.revoked)
+                .ok_or_else(|| err(422, "Choose an enabled external application"))?;
+            if app.fields.get(&config.state_field).map(|f| f.kind) != Some(Kind::String)
+                || config.attention_field.as_ref().is_some_and(|key| app.fields.get(key).map(|f| f.kind) != Some(Kind::Boolean)) {
+                return Err(err(422, "Pet control requires a string state and optional boolean attention field"));
+            }
+        }
+        self.pet_control = config;
+        Ok(serde_json::to_value(self.pet_control_status(now_ms())).unwrap())
+    }
+    pub fn pet_control_status(&self, now: u64) -> PetStatus {
+        let config = &self.pet_control;
+        let app = self.apps.get(&config.app_id).filter(|a| a.enabled && !a.revoked);
+        let entry = app.filter(|a| a.fields.get(&config.state_field).is_some_and(|f| f.kind == Kind::String))
+            .and_then(|a| a.values.get(&config.state_field));
+        let status = if !config.enabled || entry.is_none() { "unavailable" }
+            else if now >= entry.unwrap().received_at_ms.saturating_add(entry.unwrap().ttl_ms) { "stale" }
+            else { "ok" };
+        let mut state = "idle";
+        if status == "ok" {
+            if let Data::Scalar(Scalar::String(value)) = &entry.unwrap().value {
+                state = match value.as_str() {
+                    "thinking" | "running" | "working" | "tool" | "tool_result" | "result" | "reviewing"
+                    | "waiting_approval" | "waiting_input" | "completed" | "error" => value,
+                    _ => "idle",
+                };
+            }
+        }
+        let attention = config.attention_field.as_ref().and_then(|key| app.and_then(|a| a.values.get(key)));
+        let needs_attention = state != "idle" && attention.is_some_and(|e|
+            now < e.received_at_ms.saturating_add(e.ttl_ms) && matches!(e.value, Data::Scalar(Scalar::Boolean(true))));
+        PetStatus { config: config.clone(), status, state: state.into(), needs_attention,
+            source: if config.app_id.is_empty() { None } else { Some(format!("external.{}", config.app_id)) },
+            updated_at_ms: entry.map(|e| e.received_at_ms) }
     }
     pub fn sources(&self) -> Vec<Value> {
         let mut out = Vec::new();

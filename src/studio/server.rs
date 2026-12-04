@@ -79,7 +79,7 @@ impl Service {
             Bundle::zen()
         };
         let original = bundle.clone();
-        let added=bundle.add_external_components()?;
+        let added=bundle.add_external_components()? | bundle.add_pet_component()?;
         let upgraded = added | if bundle.scenes.is_none() {super::migrate::upgrade(&mut bundle)?}else{false};
         if upgraded {
             let backups = options.data_dir.join("backups");
@@ -303,6 +303,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/external/status", get(external_status))
         .route("/api/v1/external/values/{key}", axum::routing::delete(external_delete))
         .route("/api/v1/external/apps", get(external_apps).post(external_manage).layer(DefaultBodyLimit::max(super::external::MAX_BYTES)))
+        .route("/api/v1/external/pet-control", get(pet_control).put(set_pet_control))
         .route("/api/v1/session", post(session))
         .route("/api/v1/project", get(project).put(draft))
         .route("/api/v1/layout", put(layout))
@@ -314,12 +315,14 @@ fn router(app: App) -> Router {
         .route("/api/v1/save", post(save))
         .route("/api/v1/reload", post(reload))
         .route("/api/v1/apply", post(apply))
+        .route("/api/v1/discard-draft", post(discard_draft))
         .route("/api/v1/mode", post(mode))
         .route("/api/v1/runtime", post(runtime))
         .route("/api/v1/audio", post(audio))
         .route("/api/v1/template", post(template))
         .route("/api/v1/import", post(import))
         .route("/api/v1/export", get(export))
+        .route("/api/v1/pets", post(pet_import).layer(DefaultBodyLimit::max(7 * super::pet::MAX_INPUT_FILE + 64 * 1024)))
         .route("/api/v1/assets", post(asset_upload))
         .route("/api/v1/assets/{*path}", get(asset))
         .route(
@@ -565,6 +568,16 @@ async fn external_manage(State(a):State<App>,body:Bytes)->Response {
     let request=match serde_json::from_slice::<super::external::Manage>(&body){Ok(m)=>m,Err(_)=>return external_error(super::external::Error{code:422,message:"Invalid management JSON"})};
     external_transaction(a,move|s|Ok(s.manage(request))).await
 }
+async fn pet_control(State(a):State<App>)->Json<Value> {
+    Json(serde_json::to_value(a.engine.external.snapshot().pet_control_status(super::external::now_ms())).unwrap())
+}
+async fn set_pet_control(State(a):State<App>,body:Bytes)->Response {
+    let config = match serde_json::from_slice::<super::external::PetControl>(&body) {
+        Ok(config) => config,
+        Err(_) => return external_error(super::external::Error { code:422, message:"Invalid pet control configuration" }),
+    };
+    external_transaction(a,move|s|s.set_pet_control(config).map(Ok)).await
+}
 async fn sources(State(a):State<App>)->Json<Value> {
     let mut sources=super::data::sources();sources.as_array_mut().unwrap().extend(a.engine.external.snapshot().sources());Json(sources)
 }
@@ -585,6 +598,7 @@ async fn session(State(a): State<App>, Json(v): Json<Value>) -> Response {
 }
 async fn project(State(a): State<App>) -> Json<Value> {
     let mut view = a.engine.view();
+    view["pet_control"] = serde_json::to_value(a.engine.external.snapshot().pet_control_status(super::external::now_ms())).unwrap();
     view["runtime"] = serde_json::to_value(a.runtime.status.borrow().clone()).unwrap();
     Json(view)
 }
@@ -606,7 +620,7 @@ async fn draft(State(a): State<App>, Json(v): Json<Draft>) -> Api<Json<Value>> {
     let mut b = a.engine.state.lock().unwrap().draft.clone();
     b.source = v.source;
     b.scripts = v.scripts;
-    let rev = a.engine.replace(v.revision, b)?;
+    let rev = a.engine.replace_edited(v.revision, b)?;
     Ok(Json(json!({"revision":rev})))
 }
 #[derive(Deserialize)]
@@ -653,7 +667,7 @@ async fn scenes(State(a):State<App>,Json(v):Json<SceneUpdate>)->Api<Json<Value>>
             p.scenes=ordered;b.scenes=Some(p);
         }
     }
-    let revision=a.engine.replace(v.revision,b)?;
+    let revision=a.engine.replace_edited(v.revision,b)?;
     {let s=a.engine.state.lock().unwrap();s.draft.save_snapshot(&s.data_dir.join("draft.zip"))?;}
     Ok(Json(json!({"revision":revision})))
 }
@@ -680,15 +694,37 @@ async fn layout(State(a): State<App>, Json(mut v): Json<Layout>) -> Api<Json<Val
     let mut b = a.engine.state.lock().unwrap().draft.clone();
     v.scene.snap_to_grid();
     b.source = rewrite(&b.source, &v.scene)?;
+    // Only an explicit layout edit can materialize the optional library script.
+    // Opening a project leaves its bytes alone; project-owned/custom Lua wins.
+    let mut library_script = None;
+    if v.scene.components.iter().any(|c| c.component == "usage.subscription")
+        && super::lua::descriptors(&b)?["usage.subscription"].file == super::usage::LIBRARY_FILE {
+        let mut file = "subscription_usage.lua".to_string();
+        let mut suffix = 1;
+        while b.scripts.contains_key(&file) { file = format!("trofeo-{suffix}-subscription_usage.lua"); suffix += 1; }
+        b.scripts.insert(file.clone(), super::usage::LUA.into());
+        library_script = Some(json!({"file":file,"source":super::usage::LUA}));
+    }
     let source = b.source.clone();
-    let rev = a.engine.replace(v.revision, b)?;
+    let rev = a.engine.replace_edited(v.revision, b)?;
     Ok(Json(
-        json!({"revision":rev,"source":source,"scene":v.scene}),
+        json!({"revision":rev,"source":source,"scene":v.scene,"library_script":library_script}),
     ))
 }
 async fn save(State(a): State<App>) -> Api<Json<Value>> {
     a.engine.save()?;
     Ok(Json(json!({"ok":true})))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiscardDraft {
+    revision: u64,
+}
+async fn discard_draft(State(a): State<App>, Json(v): Json<DiscardDraft>) -> Api<Json<Value>> {
+    let engine = a.engine.clone();
+    tokio::task::spawn_blocking(move || engine.discard_draft(v.revision))
+        .await.map_err(anyhow::Error::from)??;
+    Ok(project(State(a)).await)
 }
 async fn reload(State(a): State<App>, Json(v): Json<Value>) -> Api<Json<Value>> {
     let path = a
@@ -739,6 +775,7 @@ async fn import(
     let rev = q.get("revision").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut b = Bundle::import(&body)?;
     b.add_external_components()?;
+    b.add_pet_component()?;
     if b.scenes.is_none() {super::migrate::upgrade(&mut b)?;}
     for entry in &b.scene_project().scenes {Scene::parse(&entry.source)?;}
     let revision = a.engine.replace(rev, b)?;
@@ -759,6 +796,37 @@ async fn export(State(a): State<App>) -> Api<Response> {
     )
         .into_response())
 }
+async fn pet_import(
+    State(a): State<App>,
+    Query(q): Query<BTreeMap<String, String>>,
+    mut multipart: axum::extract::Multipart,
+) -> Api<Json<Value>> {
+    let rev = q.get("revision").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let id = q.get("id").cloned().unwrap_or_else(|| "dsh".into());
+    let fps = q.get("fps").map(|v| v.parse::<u32>()).transpose().map_err(anyhow::Error::from)?.unwrap_or(6);
+    let mut bundle = a.engine.state.lock().unwrap().draft.clone();
+    if bundle.assets.keys().any(|p| p.starts_with(&format!("pets/{id}/"))) { return Err(anyhow::anyhow!("Pet id already exists; choose a new id").into()); }
+    let work = super::pet::WorkDir::new()?;
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(mut field) = multipart.next_field().await.map_err(anyhow::Error::from)? {
+        let name = field.file_name().context("Animation filename missing")?.to_string();
+        if !super::pet::CLIPS.iter().any(|(_,n)| name == format!("{n}.webm")) || !seen.insert(name.clone()) { return Err(anyhow::anyhow!("Only the seven configured DSH WebM files are accepted, once each").into()); }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = field.chunk().await.map_err(anyhow::Error::from)? {
+            if bytes.len() + chunk.len() > super::pet::MAX_INPUT_FILE { return Err(anyhow::anyhow!("Animation exceeds 16 MiB").into()); }
+            bytes.extend_from_slice(&chunk);
+        }
+        fs::write(work.0.join(name), bytes).context("Writing isolated animation upload")?;
+    }
+    if seen.len() != 7 { return Err(anyhow::anyhow!("Select a directory containing all seven configured DSH WebM files").into()); }
+    let (manifest, assets) = tokio::task::spawn_blocking(move || super::pet::convert(&work.0, &id, fps)).await.context("Pet conversion task failed")??;
+    bundle.add_pet_component()?;
+    bundle.assets.extend(assets);
+    super::pet::manifests(&bundle)?;
+    let revision = a.engine.replace(rev, bundle)?;
+    Ok(Json(json!({"revision":revision,"pet":manifest})))
+}
+
 async fn asset_upload(
     State(a): State<App>,
     Query(q): Query<BTreeMap<String, String>>,
@@ -791,12 +859,11 @@ async fn asset_upload(
 }
 async fn asset(State(a): State<App>, Path(path): Path<String>) -> Api<Response> {
     let s = a.engine.state.lock().unwrap();
-    let data = s
-        .draft
-        .assets
-        .get(&path)
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Asset not found".into()))?
-        .clone();
+    let data = if path.starts_with(super::pet::BUILTIN_PREFIX) {
+        super::pet::builtin_asset(&path)
+    } else {
+        s.draft.assets.get(&path).map(Vec::as_slice)
+    }.ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Asset not found".into()))?.to_vec();
     let mime = if data.starts_with(b"\x89PNG") {
         "image/png"
     } else {

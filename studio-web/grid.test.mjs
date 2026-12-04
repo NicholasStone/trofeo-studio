@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalize, place, inferVariant, presets } from "./src/grid.ts";
+import { normalize, place, inferVariant, presets, componentVariants, componentPreset, componentEditError } from "./src/grid.ts";
 const scene = {
   canvas: { width: 1920, height: 462, grid: { enabled: true, size: 20 } },
   components: [],
@@ -297,4 +297,22 @@ test('logical spacing preserves automatic information tiers', async () => {
  assert.equal(inferVariant(c.width,c.height,s),'normal');
  const cpu=logicalGrid({canvas:{width:1920,height:462,grid:{size:20}},components:[{x:0,y:0,width:400,height:385}]},48,12).components[0];
  assert.equal(inferVariant(cpu.width,cpu.height,s),'large');
+});
+
+const petMeta={sizes:{mini:presets.mini,normal:presets.normal,large:presets.large},minimum_size:presets.mini};
+test("pet presets start at mini and keep physical minima after logical cell rounding",()=>{
+ assert.deepEqual(componentVariants(petMeta),['mini','normal','large']);assert.deepEqual(componentVariants({}),['nano','mini','normal','large']);
+ for(const logical of [false,true])for(const gap of [0,8]){
+  const s={canvas:{width:1920,height:462,grid:{mode:logical?'logical':'pixel',enabled:logical,columns:24,rows:6,size:20,gap}},components:[]};
+  const r=componentPreset(petMeta,'nano',{id:'p',component:'pet.dsh',x:0,y:0},s);assert.equal(r.variant,'mini');assert.ok(r.width>=160&&r.height>=80);
+  if(logical)assert.ok(r.cell.rows>=2);else assert.deepEqual([r.width,r.height],[160,80]);
+ }
+});
+test("pet edit minimum rejects new and changed nano while preserving untouched old instances",()=>{
+ const legacy={id:'p',component:'pet.dsh',variant:'nano',x:0,y:0,width:80,height:40,props:{fps:6}};const before={components:[legacy]};const metadata={'pet.dsh':petMeta};
+ assert.equal(componentEditError(before,structuredClone(before),metadata),'');
+ assert.equal(componentEditError(before,{components:[{...legacy},{id:'text',component:'text.label',width:80,height:40}]},metadata),'');
+ for(const bad of [{...legacy,props:{fps:5}},{...legacy,id:'copy'},{...legacy,width:159,height:80,variant:'mini'},{...legacy,width:160,height:79,variant:'mini'}])assert.match(componentEditError(before,{components:[bad]},metadata),/160×80/);
+ assert.match(componentEditError({components:[]},before,metadata),/160×80/);
+ assert.equal(componentEditError(before,{components:[{...legacy,width:160,height:80,variant:'mini'}]},metadata),'');
 });
