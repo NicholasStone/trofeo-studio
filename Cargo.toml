@@ -1,6 +1,6 @@
 [package]
 name = "trofeo_lcd"
-version = "0.18.3"
+version = "0.18.4"
 edition = "2021"
 description = "Program sederhana untuk mengirim framebuffer ke Thermalright Trofeo Vision 9.16 LCD (protokol LY, USB 0416:5408), berdasarkan reverse-engineering dari thermalright-trcc-linux"
 license = "GPL-3.0-or-later"
