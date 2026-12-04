@@ -15,6 +15,7 @@ root = Path(__file__).resolve().parents[1]
 source = root / 'artifacts/dsh-pet-source/dsh-pet/assets/webm'
 target = root / 'studio-assets/pets/dsh'
 receipt = root / 'artifacts/pet-12fps'
+music_envelopes = {'idle_flute': (36, 11, 273, 169), 'idle_violin': (68, 29, 235, 173)}
 # The original seven remain first in each group for v1 and state-entry compatibility.
 groups = {
     'idle': [('idle', '待机呼吸休闲'), ('idle_hum', '悠闲哼歌'),
@@ -26,6 +27,7 @@ groups = {
     'waiting': [('waiting', '工作状态-原地踱步张望'), ('waiting_look', '东张西望'), ('waiting_meal', '期待开饭')],
     'success': [('success', '工作状态-雀跃庆祝'), ('success_happy', '点击回应-开心跃动'), ('success_wave', '点击回应-元气挥手')],
     'error': [('error', '工作状态-垂头叹气冒汗'), ('error_dizzy', '碰撞回应-眩晕扶额'), ('error_game', '玩游戏气急败坏')],
+    'music': [('idle_sway', '轻快摇摆舞'), ('idle_flute', '吹笛子'), ('idle_violin', '小提琴演奏')],
 }
 # Delete only this repository's generated action directories, including retired
 # clips and stale numbered frames. Never follow a substituted output directory.
@@ -50,7 +52,8 @@ def main():
                            'viewport [71,0,178,175], spine x=160 and ground y=174; characters already '
                            'share source scale. Reserve identical overhead FX space in every action; '
                            'no per-action alpha union controls scale. All RGBA frames and decorations '
-                           'remain intact. Original WebM excluded.')
+                           'remain intact. Added music-only idle_sway, idle_flute and idle_violin. '
+                           'Original WebM excluded.')
     manifest['clips'] = {}
     receipt.mkdir(parents=True, exist_ok=True)
     reset_generated_actions(root)
@@ -66,7 +69,9 @@ def main():
             duration = float(probe['format']['duration'])
             assert 0 < duration <= 12 and webm.stat().st_size <= 16 * 1024**2
             rate = 12
-            frames = previous['clips'][key]['frames'] * rate // previous['clips'][key]['fps']
+            # 老 22 段沿用冻结帧数；新音乐段取完整采样帧，尾差不足一帧。
+            frames = (previous['clips'][key]['frames'] * rate // previous['clips'][key]['fps']
+                      if key in previous['clips'] else int(duration * rate))
             directory = target / key
             directory.mkdir(exist_ok=True)
             subprocess.run(['/opt/homebrew/bin/ffmpeg', '-nostdin', '-v', 'error', '-y',
@@ -82,19 +87,26 @@ def main():
                 alpha = np.asarray(image)[:, :, 3]
                 assert (alpha == 0).any() and ((alpha > 0) & (alpha < 255)).any()
                 y, x = np.where(alpha > 4)
+                # 音乐段画面允许在共享视口边缘截断（装饰音符/光点，以及吹笛子
+                # 乐句的短暂侧身越界）；冻结包络防止进一步越界，不按动作并集
+                # 裁剪或缩放，以保留所有动作相同的人物尺度和锚点。
+                if key in music_envelopes:
+                    l, t, r, b = music_envelopes[key]
+                    assert l <= x.min() and t <= y.min() and x.max() < r and y.max() < b, (
+                        '音乐段越界包络', key, file.name, int(x.min()), int(y.min()), int(x.max())+1, int(y.max())+1)
                 left, top = min(left, int(x.min())), min(top, int(y.min()))
                 right, bottom = max(right, int(x.max()) + 1), max(bottom, int(y.max()) + 1)
-            # Alpha bounds are a containment check only, never the scale measurement.
-            # The shared viewport preserves the source's character scale and anchors,
-            # while every clip pays the same conservative overhead decoration margin.
+            # 老 22 段及摇摆舞仍要求全部可见像素包含于原共享视口。
             crop = VIEWPORT.copy()
             x, y, w, h = crop
-            assert x <= left and y <= top and right <= x+w and bottom <= y+h, (key, left, top, right, bottom)
+            if key not in music_envelopes:
+                assert x <= left and y <= top and right <= x+w and bottom <= y+h, (key, left, top, right, bottom)
             manifest['clips'][key] = {
                 'name': name, 'frames': len(files), 'fps': rate, 'source_duration_ms': round(duration * 1000),
                 'source_sha256': hashlib.sha256(webm.read_bytes()).hexdigest(), 'crop': crop,
             }
-            record = {'action': key, 'state': state, **manifest['clips'][key], 'bytes': sum(f.stat().st_size for f in files)}
+            record = {'action': key, 'state': state, **manifest['clips'][key], 'bytes': sum(f.stat().st_size for f in files),
+                      'alpha_bounds': [left, top, right, bottom]}
             records.append(record)
             print(json.dumps(record, ensure_ascii=False), flush=True)
     (target / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')

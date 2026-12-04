@@ -50,7 +50,10 @@ fn old_project_pack_idle_speed_and_import_budgets_do_not_expand(){
 }
 #[test]
 fn every_new_clip_preserves_original_duration_and_shared_source_anchors(){
- let new=pet::builtin_manifest();let old=pet::legacy_builtin_manifest();assert_eq!(new.clips.len(),22);let mut count=0;
- for (key,c) in &new.clips{let previous=&old.clips[key];assert_eq!(c.fps,12);assert_eq!(c.frames*previous.fps,previous.frames*12);assert_eq!(c.crop,Some([71,0,178,175]));assert_eq!(c.source_sha256,previous.source_sha256);count+=c.frames;}
+ let new=pet::builtin_manifest();let old=pet::legacy_builtin_manifest();assert_eq!(old.clips.len(),22);assert_eq!(new.clips.len(),25);let mut count=0;
+ for (key,previous) in &old.clips{let c=&new.clips[key];assert_eq!(c.fps,12);assert_eq!(c.frames*previous.fps,previous.frames*12);assert_eq!(c.crop,Some([71,0,178,175]));assert_eq!(c.source_sha256,previous.source_sha256);count+=c.frames;}
  assert_eq!(count,2506);assert_eq!(71*2+178,320);assert!(!new.clips.contains_key("thinking_deep"));
+ assert_eq!(new.groups["music"],vec!["idle_sway","idle_flute","idle_violin"]);
+ for key in &new.groups["music"] {let c=&new.clips[key];assert_eq!(c.frames,120);assert_eq!(c.fps,12);assert_eq!(c.source_duration_ms,10042);}
+ assert_eq!(new.clips.values().map(|c|c.frames).sum::<u32>(),2866);
 }

@@ -6,9 +6,9 @@
 
 **本项目 100% 由 AI 编写，未经过人工代码审查（review）。**
 
-**版本：** `0.18.2` ｜ **许可证：** `GPL-3.0-or-later`
+**版本：** `0.18.3` ｜ **许可证：** `GPL-3.0-or-later`
 
-0.18.2：宠物新增默认开启的 `follow_music` 与 `media_state → media.state`；播放音乐时待机在 idle/idle_hum 间轮换。旧项目需精确升级草稿，在界面启用新输入绑定并自行应用。
+0.18.3：新增摇摆舞、吹笛子和小提琴，内置宠物共25动作、2,866帧。默认开启 `follow_music` 并使用 `media_state → media.state`；播放音乐时待机按权重选择五段动作，完整播放且不连续重复。旧项目需显式升级草稿，在界面启用媒体输入绑定并自行应用。
 
 0.18.1：订阅用量改用大读数与分档信息预算；六个附加信息开关默认关闭，配速和安全明细经过类型化白名单。
 
@@ -198,4 +198,4 @@ python3 scripts/test_studio_api.py
   - 协议逆向参考：[Lexonight1/thermalright-trcc-linux](https://github.com/Lexonight1/thermalright-trcc-linux)
 - **致谢项目与资源**：MacTR、apple_sensors、tiny-skia、fontdue、mlua、MediaRemoteAdapter、MiSans、NotoSC。第三方组件与字体资源的各自许可说明见 [NOTICE.md](NOTICE.md) 及对应资源目录。
 
-透明宠物（v0.15）：App 默认提供 DSH-PET 22段12fps透明动画（2,506帧），手动添加「透明宠物」即可使用，无需导入。默认 `dsh` 优先使用用户显式导入的同名项目素材；选择「内置 DSH（固定）」可恢复内置版并保留导入素材。七个状态均有多动作随机池，完整播放后切换；统一源坐标视窗保持动作间人物尺度、中轴与落脚一致，保留完整画面。支持现有 Agent 状态、四档与主题；素材 CC BY-NC-SA 4.0，署名、仅非商业、相同方式共享。动画作者 PC2005-cloud/dsh-pet 贡献者，原型上善无形，DeepSeek 版设计 ZipZipPipe；来源、许可链接、转换说明及 NOTICE 随源码和 App 保留。来源与用法：[透明宠物文档](docs/pet-animation-v1.md)、[原作者仓库](https://github.com/PC2005-cloud/dsh-pet)。
+透明宠物（v0.15）：App 默认提供 DSH-PET 25段12fps透明动画（2,866帧），手动添加「透明宠物」即可使用，无需导入。默认 `dsh` 优先使用用户显式导入的同名项目素材；选择「内置 DSH（固定）」可恢复内置版并保留导入素材。七个状态均有多动作随机池，另有三段音乐动作，完整播放后切换；统一源坐标视窗保持动作间人物尺度、中轴与落脚一致，保留完整画面。支持现有 Agent 状态、最小mini及主题，旧nano实例保留渲染；素材 CC BY-NC-SA 4.0，署名、仅非商业、相同方式共享。动画作者 PC2005-cloud/dsh-pet 贡献者，原型上善无形，DeepSeek 版设计 ZipZipPipe；来源、许可链接、转换说明及 NOTICE 随源码和 App 保留。来源与用法：[透明宠物文档](docs/pet-animation-v1.md)、[原作者仓库](https://github.com/PC2005-cloud/dsh-pet)。
