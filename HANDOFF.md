@@ -1,3 +1,16 @@
+## 2026-12-04：第5轮0.18.3本地归档完成，C6全树／历史扫描阻断（未推送）
+
+- 工作仓库源码提交：`6420bad400341971928697370d3fb458a66f0459`（v0.15–v0.18.3累积主题），384文件／+448 −65，包含原HANDOFF未提交历史及监督者后验证修正；提交前后diff检查通过。origin上游未动。
+- 0.18.3新增摇摆舞、吹笛子、小提琴各120帧／12fps；总25动作／2866帧，源时长10042ms、播放10秒。音乐池idle／idle_hum／idle_sway／idle_flute／idle_violin权重2:5:5:1:1，排除上一整段后归一化，保留完整片段与间隔。
+- 既有验证保持有效：`artifacts/release-0183/result.json.validation_complete=true`；双包deep/strict验签与隔离验收已完成。本轮不重建、不重跑测试。监督者后验证修正已归档：如实说明吹笛子乐句侧身和小提琴弓尖越界，失败标签同步为“音乐段越界包络”；断言语义及素材字节不变，监督者记录两测试bin单线程15／3项通过。
+- 既有现场收据记录backup → switch → pet-draft-upgrade → live-smoke全部完成：运行0.18.3，新PID94110，旧包`Trofeo Studio.pre-0.18.3.app`及备份保留；草稿pet.lua一次PUT为8888B／SHA-256 `63f87c92ff1b5684e924d017854097122cb665048b11186a041b57ce460d84f2`。操作后revision／valid=2／2、applied／saved=1／0，其余项目状态未改，六项目文件仅draft.zip变化。本轮未访问运行实例或执行ops／save／apply；上述值取自现有收据，不代表本轮重新观测。
+- 发布副本`target/publish-source-0183/`从公开`baa1eb7`全新克隆；单提交候选 **`0b923a9dd05950c1315d813b4462fa892330c9ed`**，383文件／+433 −65（22M＋361A），公开4104文件与工作仓库除HANDOFF外逐项一致。全部过程文件、artifacts／target／日志未进入副本。
+- **C6不通过，未执行push，无0.18.3公开发布提交。** 全树＋42个可达提交扫描发现18处真实内部过程命中：当前`scripts/pet_motion_contact.py:1`含supervisor（与既有公开基线相同）；历史17处为README“本轮／this cycle”及CHANGELOG／STUDIO_README指向内部报告的引用。真实凭据、个人绝对路径、现场内网IP零命中。详见`artifacts/release-0183/round5-sensitive-findings.md`及CODEX_REPORT.md。
+- `git ls-remote studio`复核远端HEAD／main仍为 **`baa1eb7615e76b0178fec1174dfded9ddc26251b`**。候选和公开历史均未改写；监督者须处理当前树命中并明确历史命中与“不重写历史”边界的处置，之后才能继续发布。
+- 用户已在草稿设置`media_state → media.state`；界面待办：**审核预览 → 自行应用 → 播放音乐观察哼歌／摇摆／吹笛／小提琴**。实际播放观察仍由用户完成。
+
+以下为历史记录，以本条最新状态为准。
+
 ## 2026-12-04：第4轮0.18.3隔离发布验收完成（待监督者目检与现场四步）
 
 - 监督者裁剪合同已落实：25动作统一[71,0,178,175]，摇摆[95,29,236,167]、吹笛子[36,11,273,169]、小提琴[68,29,235,173]；原22段及摇摆沿用共享视口断言，另外两段逐帧查冻结装饰包络。联系表artifacts/release-0183/contact-music.png及逐帧JSON交监督者先目检主体／乐器。
