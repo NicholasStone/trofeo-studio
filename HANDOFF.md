@@ -1,3 +1,15 @@
+## 2026-12-04：第7–8轮0.18.4订阅用量圆环完成并公开发布
+
+- 第8轮公开发布完成：`NicholasStone/trofeo-studio` 的 `main`/HEAD 均为 `309431329f44ffe5900d27f2fa52cdf61680962a`，普通快进推送并经独立 `ls-remote studio` 复核；父提交精确为 `c1adcdd93f196416eb6ce4d960a2c8d7f05091b2`，恰好一个新提交。工作仓库源码提交 `16add91171371d4116821cfb1f75ccb0149b6c41`，20文件（18修改+2新增），HANDOFF另做docs提交。
+- C6全量门禁通过：43可达提交、3553唯一blob、250目录树；当前4106文件，当前树/新增diff/全历史凭据、个人路径、内网IP均零真实命中。沿用17处既定历史豁免，原已修正文档串的旧历史收据单列；新增豁免0，`scripts/pet_motion_contact.py:1`修正措辞保持。
+- 按定案在mini/normal/large/4×4使用同心双环：外环最长、内环最短，剩余默认收缩；单窗口和全未知回退、稳定排序/标题+N、主读数字号和六开关权限已锁定。mini caption分两行保留常见时长/STALE，4×4中间行16px；nano、DeepSeek余额、空态原节点与像素保持。
+- 旧usage双快照8051B，SHA-256 `c6797d9fda0804fb37b729ed7218bd469a7f18689bf9e5ac81f7e5e02eb503e1`；旧v0171及v0181项目脚本往返原字节，不自动迁移。usage.rs/解析器、JPEG 20ms断言与渲染生产逻辑未改。
+- 最终完整单线程Rust **304 passed/27 ignored/0 failed**，前端27项/构建、cargo check、原生1项/构建、CLI 0.18.4、两包deep/strict与内容核验、七项ops合成检查及四脚本dry-run全过。3841项素材/模板基线仅usage主模板变化及usage legacy新增；宠物25动作/2866帧与七份宠物legacy不动，两包含全部8份legacy。
+- CLI：`target/usage-rings-cli/release/trofeo-studio`；新原生包：`target/usage-rings-native/staging-0.18.4/release/bundle/macos/Trofeo Studio.app`（147.81MiB、arm64/ad-hoc）。运行目录未写。
+- [40组前后对照与全部after总览](artifacts/usage-rings/previews/contact-after.png)及4张开关预览已目检；8组nano与余额/空态等共20组PNG逐字节一致。两份result.json的validation_complete/preview_complete均true；监督者独立复核与用户目检已通过（据第8轮任务书）。
+- 第7轮ops仅备dry-run/合成自测；随后监督者于17:45完成backup→switch→usage-draft-upgrade→live-smoke，四项均有complete收据（`artifacts/release-0184/real-operations.jsonl`）；运行App已切换0.18.4，草稿用量模板一次PUT，applied/saved不变，仍由用户界面自行审核后应用。第8轮仅git与扫描，未操作真实App/项目/API、运行包、save/apply、USB/音频/屏幕设置，origin未动。
+- 第8轮中文发布报告`CODEX_REPORT.md`，第7轮报告逐字节存于`previous-CODEX_REPORT.md`；发布机读收据`artifacts/release-0184/result.json`，门禁`round8-c6-gate.json`及全部`round8-*`日志。第7轮实现/预览机读收据`artifacts/usage-rings/result.json`保持。
+
 ## 2026-12-04：0.18.3 已发布（第 6 轮 C6 裁决收口）
 
 - 公开仓库：`NicholasStone/trofeo-studio`，`main` 最终公开 SHA：`c1adcdd93f196416eb6ce4d960a2c8d7f05091b2`；推后独立 `ls-remote` 确认 HEAD/main 一致，相对 `baa1eb7` 恰新增 1 个提交。
