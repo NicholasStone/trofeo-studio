@@ -11,8 +11,8 @@ import subprocess
 import sys
 
 root = Path.cwd()
-app = Path(sys.argv[1] if len(sys.argv) > 1 else 'target/pet-0183-native/staging-0.18.3/release/bundle/macos/Trofeo Studio.app').resolve()
-cli = Path(sys.argv[2] if len(sys.argv) > 2 else 'target/pet-0183-cli/release/trofeo-studio').resolve()
+app = Path(sys.argv[1] if len(sys.argv) > 1 else 'target/usage-rings-native/staging-0.18.4/release/bundle/macos/Trofeo Studio.app').resolve()
+cli = Path(sys.argv[2] if len(sys.argv) > 2 else 'target/usage-rings-cli/release/trofeo-studio').resolve()
 exe = app / 'Contents/MacOS/trofeo-studio-app'
 source = root / 'studio-assets/pets/dsh'
 original = root / 'artifacts/dsh-pet-source/dsh-pet/assets/webm'
@@ -36,7 +36,8 @@ for clip in manifest['clips'].values():
     for binary in binaries.values():
         assert webm not in binary
 legacy_scripts = sorted((root / 'studio-templates/zen/legacy').glob('*.lua'))
-assert len(legacy_scripts) == 7
+assert len(legacy_scripts) == 8
+assert hashlib.sha256((root / 'studio-templates/zen/legacy/subscription-usage-v0181.lua').read_bytes()).hexdigest() == 'c6797d9fda0804fb37b729ed7218bd469a7f18689bf9e5ac81f7e5e02eb503e1'
 assert hashlib.sha256((root / 'studio-templates/zen/legacy/pet-native-v0182.lua').read_bytes()).hexdigest() == 'd5be97dbd426caafa9cd84241ce8a7159c8292e8314cb63643735641396fdab6'
 for file in [root / 'studio-templates/zen/components/pet.lua', root / 'studio-templates/zen/components/subscription_usage.lua', *sorted((root / 'studio-web/dist').rglob('*'))]:
     if file.is_file():

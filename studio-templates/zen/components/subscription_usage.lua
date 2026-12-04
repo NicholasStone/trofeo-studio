@@ -38,12 +38,12 @@ return {
    local account=v.name:match("^账号(%d+)")
    if account and not accounts[account] then accounts[account]=true account_count=account_count+1 end
   end
-  -- A stable most-constrained selection is readable at a glance; no carousel
-  -- jumps. Copy the ordering rather than mutating the normalized snapshot.
+  -- 保留旧 nano/余额的顺序；环布局另按实际时长选窗口，不改规范化快照。
   if not money then table.sort(list,function(a,b) if a.v.used_percent==b.v.used_percent then return a.index<b.index end return a.v.used_percent>b.v.used_percent end) end
+  local ring_layout=not nano and not money and c.props.enabled and #list>0
   local nodes={}
   local function text(x,y,tw,th,value,size,color)
-   nodes[#nodes+1]={type="text",x=x,y=y,width=tw,height=th,text=value,font_size=size,color=color or fg}
+   nodes[#nodes+1]={type="text",x=x,y=y,width=tw,height=th,text=value,font_size=size,color=color or fg,valign=ring_layout and "middle" or nil}
   end
   local function label(v)
    local minutes=v.duration_minutes
@@ -56,7 +56,7 @@ return {
   local function value(v) return money and v.amount_text or string.format("%.0f%%",used and v.used_percent or v.remaining_percent) end
   local empty=not c.props.enabled or #list==0
   local status=not c.props.enabled and "已关闭" or p and p.status=="waiting" and "待采集" or "待配置"
-  if compact then
+  if compact and not ring_layout then
    -- Floors are 12/20px in nano and 14/28px in mini; drop metadata before
    -- reducing type. Explicit boxes ellipsize exceptional long monetary amounts.
    local v=list[1] and list[1].v
@@ -92,6 +92,77 @@ return {
   if large and c.props.show_updated then footer[#footer+1]="更新 "..p.updated_text end
   if large and c.props.show_source then footer[#footer+1]=source=="codexbar" and "CodexBar · CLI可刷新" or source=="openusage" and "OpenUsage · 缓存" or "Codex · 只读额度" end
   local footer_h=#footer*22
+  -- nano 的 80×40 可读性与余额的金额语义沿用旧文本；只有百分比路径画环。
+  if not money then
+   local outer,inner
+   for i,v in ipairs(windows) do
+    if v.duration_minutes and (not outer or v.duration_minutes>windows[outer].duration_minutes) then outer=i end
+   end
+   if outer then
+    -- 等长按原序稳定选取，排除外环本身；一个已知窗口只显示一个主读数。
+    for i,v in ipairs(windows) do
+     if i~=outer and v.duration_minutes and (not inner or v.duration_minutes<windows[inner].duration_minutes) then inner=i end
+    end
+   else outer=list[1].index end
+   local a=windows[outer] local b=inner and windows[inner]
+   local square=not large and w>=300 and h>=300
+   local big=large or square
+   local content_top=compact and pad or big and 54 or 38
+   local content_h=h-pad-footer_h-content_top
+   local cap=compact and 60 or square and 128 or large and 112 or 84
+   local side=math.min(content_h,cap)
+   local thick=math.max(6,math.min(12,math.floor(side*0.11+0.5)))
+   local gap=math.max(3,math.floor(side*0.055+0.5))
+   local inset=thick+gap local inside=side-2*inset
+   local ry=content_top+(content_h-side)/2
+   nodes[#nodes+1]={type="ring",x=pad,y=ry,width=side,height=side,thickness=thick,fraction=(used and a.used_percent or a.remaining_percent)/100,color=accent}
+   if b then nodes[#nodes+1]={type="ring",x=pad+inset,y=ry+inset,width=inside,height=inside,thickness=math.max(5,math.min(10,math.floor(inside*0.13+0.5))),fraction=(used and b.used_percent or b.remaining_percent)/100,color=fg} end
+   local tx=pad+side+12 local tw=w-pad-tx
+   if compact then
+    local v=b or a
+    -- 窄档 caption 分两行，让常见时长与 STALE 前缀都可读，不缩小主读数。
+    local caption=(stale and "STALE·" or c.props.display).."\n"..label(v)
+    text(tx,pad,tw,34,caption,14,stale and accent or muted)
+    text(tx,42,tw,32,value(v),28,accent)
+    return nodes
+   end
+   local primary_h=big and 54 or 36 local secondary_h=big and 34 or 26
+   local info_h=big and 22 or 16
+   local primary_size=big and 44 or 32 local secondary_size=big and 28 or 22
+   local heading_h=square and 22 or 0
+   local main_total=heading_h+primary_h+(reset and info_h or 0)+(b and (heading_h+secondary_h+(reset and info_h or 0)+(pace and info_h or 0)) or 0)
+   local middle={}
+   for _,entry in ipairs(list) do if entry.index~=outer and entry.index~=inner then middle[#middle+1]=entry.v end end
+   local extra_h=big and 22 or 20
+   local count=math.min(#middle,big and 3 or 2,math.max(0,math.floor((content_h-main_total)/extra_h)))
+   local shown=1+(b and 1 or 0)+count
+   text(pad,pad,width,large and 26 or 22,title..(stale and " · STALE" or "")..(#list>shown and " · +"..(#list-shown) or ""),large and 20 or 18,stale and accent or fg)
+   local y=content_top+(content_h-main_total-count*extra_h)/2
+   for i,v in ipairs(b and {a,b} or {a}) do
+    local row_h=i==1 and primary_h or secondary_h
+    local size=i==1 and primary_size or secondary_size
+    local color=i==1 and accent or fg
+    local caption=c.props.display.." · "..label(v)
+    if square then
+     text(tx,y,tw,heading_h,caption,18,muted)
+     y=y+heading_h
+     text(tx,y,tw,row_h,value(v),size,color)
+    else
+     local number_w=large and 124 or 88
+     text(tx,y,number_w,row_h,value(v),size,color)
+     text(tx+number_w+6,y+row_h-info_h-2,tw-number_w-6,info_h,caption,big and 18 or 16,muted)
+    end
+    y=y+row_h
+    if reset then text(tx,y,tw,info_h,"重置 "..v.reset_text,big and 18 or 16,muted) y=y+info_h end
+    if i==2 and pace then text(tx,y,tw,info_h,v.pace and (v.pace.will_last_to_reset and "配速 · 可到重置" or "配速 · 可能提前耗尽") or "配速 · 暂无",big and 18 or 16,muted) y=y+info_h end
+   end
+   for i=1,count do
+    text(tx,y,tw,extra_h,label(middle[i]).." · "..c.props.display.." "..value(middle[i]),large and 18 or 16,muted)
+    y=y+extra_h
+   end
+   for i,line in ipairs(footer) do text(pad,h-pad-footer_h+(i-1)*22,width,22,line,16,muted) end
+   return nodes
+  end
   local row_h=label_h+2+main_h+(reset and detail_h or 0)+(pace and detail_h or 0)+(breakdown and detail_h*2 or 0)
   local gap=large and 18 or 12 local cols=w>=300 and 2 or 1
   local rows=math.max(1,math.floor((h-pad-top-footer_h+gap)/(row_h+gap)))

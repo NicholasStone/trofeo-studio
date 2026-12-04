@@ -897,6 +897,29 @@ mod tests {
     use crate::studio::model::{Scene, SizeVariant};
     use serde_json::json;
     #[test]
+    fn ring_raster_clamps_fraction_and_thickness_and_starts_clockwise_at_twelve() {
+        let mut renderer = Renderer::new().unwrap();
+        let bundle = Bundle::zen();
+        let mut raster = |fraction: f64, thickness: f64| {
+            let mut pm = Pixmap::new(100, 100).unwrap();
+            renderer.nodes(&mut pm, &[json!({"type":"ring","x":10,"y":10,"width":80,"height":80,"fraction":fraction,"thickness":thickness,"color":"#7AC6FF"})], &bundle, 0., 0., 0, &mut 0).unwrap();
+            pm
+        };
+        assert_eq!(raster(-1., 8.).data(), raster(0., 8.).data());
+        assert_eq!(raster(2., 8.).data(), raster(1., 8.).data());
+        assert_eq!(raster(0.5, -10.).data(), raster(0.5, 1.).data());
+        assert_eq!(raster(0.5, 100.).data(), raster(0.5, 40.).data());
+        let quarter = raster(0.25, 8.);
+        for (x, y) in [(50,14),(86,50)] {
+            let p=quarter.pixel(x,y).unwrap();
+            assert_eq!((p.red(),p.green(),p.blue(),p.alpha()),(122,198,255,255));
+        }
+        for (x, y) in [(50,86),(14,50)] {
+            let p=quarter.pixel(x,y).unwrap();
+            assert_eq!((p.red(),p.green(),p.blue(),p.alpha()),(44,44,52,255));
+        }
+    }
+    #[test]
     fn all_themes_render_and_style_switch_preserves_geometry_and_bindings() {
         let mut b = Bundle::zen();
         let mut s = Scene::parse(&b.source).unwrap();

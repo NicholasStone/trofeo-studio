@@ -201,15 +201,15 @@ fn scenevm_pixels_nodes_four_variants_themes_rotations_empty_stale_multibucket_a
                     assert!(text.contains(if variant==SizeVariant::Nano {"过期"} else {"STALE"}));
                 }
                 if state == "ok" {
-                    if variant == SizeVariant::Nano || variant == SizeVariant::Mini {
+                    if variant == SizeVariant::Nano {
                         assert!(text.contains("0%") && text.contains(if variant==SizeVariant::Nano {"余"} else {"剩余"}));
                     } else {
-                        // Default cards prioritize the tightest quotas; reset is
-                        // now an opt-in tested across every switch combination.
-                        assert!(text.contains("3小时") && text.contains("7天") && !text.contains("重置"));
+                        // 圆环主读数取最长/最短时长，中间窗口才按 used 排序。
+                        assert!(text.contains("37分钟") && !text.contains("重置"));
+                        if variant != SizeVariant::Mini { assert!(text.contains("30天")); }
                     }
                     if variant == SizeVariant::Large {
-                        assert!(text.contains("30天") && text.contains("5小时") && text.contains("+4"));
+                        assert!(text.contains("30天") && text.contains("3小时") && text.contains("+3"));
                     }
                 }
                 let rendered = renderer.render(&vm, &b, &data, 0., 0.).unwrap();
@@ -374,9 +374,9 @@ fn redesign_information_budget_all_switches_providers_sizes_states_and_displays(
                         for n in &nodes {
                             let (x,y,nw,nh)=(n["x"].as_f64().unwrap(),n["y"].as_f64().unwrap(),n["width"].as_f64().unwrap(),n["height"].as_f64().unwrap());
                             assert!(x>=0. && y>=0. && nw>0. && nh>0. && x+nw<=w as f64+0.01 && y+nh<=h as f64+0.01,"{provider}/{variant:?}/{state}/{mask}: {n}");
-                            assert!(n["font_size"].as_f64().unwrap()>=if variant==SizeVariant::Nano {12.} else if variant==SizeVariant::Mini {14.} else {16.});
+                            if n["type"]=="text" { assert!(n["font_size"].as_f64().unwrap()>=if variant==SizeVariant::Nano {12.} else if variant==SizeVariant::Mini {14.} else {16.}); }
                         }
-                        if live {let largest=nodes.iter().map(|n|n["font_size"].as_f64().unwrap()).fold(0.,f64::max);assert!(largest>=match variant {SizeVariant::Nano=>20.,SizeVariant::Mini=>28.,SizeVariant::Normal=>32.,SizeVariant::Large=>44.});}
+                        if live {let largest=nodes.iter().filter_map(|n|n["font_size"].as_f64()).fold(0.,f64::max);assert!(largest>=match variant {SizeVariant::Nano=>20.,SizeVariant::Mini=>28.,SizeVariant::Normal=>32.,SizeVariant::Large=>44.});}
                         assert_eq!(text.contains("重置 "),live && !compact && provider!="deepseek" && mask&1!=0);
                         assert_eq!(text.contains("更新 "),live && big && mask&2!=0);
                         assert_eq!(text.contains("配速 ·"),live && !compact && provider!="deepseek" && mask&4!=0);
@@ -384,7 +384,7 @@ fn redesign_information_budget_all_switches_providers_sizes_states_and_displays(
                         assert_eq!(text.contains("充值 "),live && big && provider=="deepseek" && mask&16!=0);
                         assert_eq!(text.contains("请求 ")||text.contains("代码 "),live && big && provider!="opencodego" && mask&32!=0);
                         assert!(!text.contains("账号1") && !text.contains("窗口1") && !text.contains("PRIVATE") && !text.contains('@'));
-                        if compact {assert_eq!(nodes.len(),2);}
+                        if compact {assert_eq!(nodes.iter().filter(|n| n["type"]=="text").count(),2);}
                         if state=="stale" {assert!(text.contains(if variant==SizeVariant::Nano {"过期"} else {"STALE"}));}
                         if state=="disabled" {assert!(text.contains("已关闭"));assert!(!text.contains("23.45")&&!text.contains('%'));}
                         if state=="waiting" {assert!(text.contains("待采集"));}
@@ -425,10 +425,127 @@ fn redesign_before_after_exact_same_synthetic_data_and_legacy_bundle_roundtrip()
 
 #[test]
 fn redesign_multiaccount_prefixes_and_stale_dont_hide_values() {
-    let mut p=redesign_data("kimi");let mut second=p[0]["windows"][0].clone();second["name"]=json!("账号2 · 窗口1 · 7天");second["used_percent"]=json!(99.);second["remaining_percent"]=json!(1.);p[0]["windows"].as_array_mut().unwrap().push(second);p[0]["stale"]=json!(true);
+    let mut p=redesign_data("kimi");let mut second=p[0]["windows"][0].clone();second["name"]=json!("账号2 · 窗口1 · 7天");second["duration_minutes"]=json!(1);second["used_percent"]=json!(99.);second["remaining_percent"]=json!(1.);p[0]["windows"].as_array_mut().unwrap().push(second);p[0]["stale"]=json!(true);
     for variant in [SizeVariant::Nano,SizeVariant::Mini,SizeVariant::Normal,SizeVariant::Large] {
         let mut b=bundle();let mut s=Scene::parse(&b.source).unwrap();let c=&mut s.components[0];c.variant=Some(variant);c.props.insert("source".into(),json!("CodexBar"));c.props.insert("provider".into(),json!("kimi"));if variant==SizeVariant::Nano {c.width=80.;c.height=40.;}else if variant==SizeVariant::Mini {c.width=160.;c.height=80.;}
         b.source=toml::to_string(&s).unwrap();let vm=SceneVm::new(&b).unwrap();let text=serde_json::to_string(&vm.widgets[0].nodes(&BTreeMap::from([("usage.providers".into(),p.clone())]),0.,0.).unwrap()).unwrap();
         assert!(text.contains(if variant==SizeVariant::Nano {"过期"} else {"STALE"})&&text.contains("1%"));assert!(text.contains(if variant==SizeVariant::Nano {"2号"} else {"账号2"}));assert!(!text.contains("窗口1"));
+    }
+}
+
+#[test]
+fn rings_select_duration_extremes_fractions_geometry_and_fallbacks() {
+    assert!(!usage::LUA.contains("track_color"));
+    for (label,variant,w,h,cap) in [
+        ("mini",SizeVariant::Mini,160.,80.,60.),
+        ("normal",SizeVariant::Normal,320.,160.,84.),
+        ("large",SizeVariant::Large,480.,320.,112.),
+        ("4x4",SizeVariant::Normal,320.,308.,128.),
+    ] {
+        for display in ["剩余","已用"] {
+            for case in ["extremes","single","one-known","unknown","equal"] {
+                let mut b=bundle();
+                let mut scene=Scene::parse(&b.source).unwrap();
+                let c=&mut scene.components[0];c.width=w;c.height=h;c.variant=Some(variant);
+                c.props.insert("display".into(),json!(display));
+                if matches!(case,"single"|"one-known"|"unknown") {
+                    c.props.insert("show_reset".into(),json!(true));
+                    c.props.insert("show_pace".into(),json!(true));
+                }
+                b.source=toml::to_string(&scene).unwrap();
+                let mut p=synthetic();
+                // 最高 used 故意在中间时长，避免错误地沿用旧排序选外环。
+                let mut windows=vec![];
+                for (i,(minutes,used)) in [(Some(300),31.),(Some(1440),99.),(Some(10080),67.),(None,99.)].into_iter().enumerate() {
+                    let mut v=p[0]["windows"][0].clone();
+                    v["name"]=json!(format!("窗口{}",i+1));v["duration_minutes"]=json!(minutes);
+                    v["used_percent"]=json!(used);v["remaining_percent"]=json!(100.-used);
+                    windows.push(v);
+                }
+                match case {
+                    "single"=>windows.truncate(1),
+                    "one-known"=>{windows.truncate(2);windows[1]["duration_minutes"]=Value::Null;},
+                    "unknown"=>for v in &mut windows {v["duration_minutes"]=Value::Null;},
+                    "equal"=>for v in &mut windows {v["duration_minutes"]=json!(300);},
+                    _=>{},
+                }
+                p[0]["windows"]=json!(windows);
+                let palette=trofeo_lcd::studio::theme::widget_palette(scene.theme.as_ref().unwrap());
+                let nodes=SceneVm::new(&b).unwrap().widgets[0].nodes(&BTreeMap::from([("usage.providers".into(),p)]),0.,0.).unwrap();
+                let rings=nodes.iter().filter(|n|n["type"]=="ring").collect::<Vec<_>>();
+                let two=matches!(case,"extremes"|"equal");
+                assert_eq!(rings.len(),if two {2} else {1},"{label}/{case}");
+                if !two {
+                    assert!(!nodes.iter().any(|n|n["text"].as_str().is_some_and(|s|s.starts_with("配速 ·"))));
+                    assert_eq!(nodes.iter().filter(|n|n["text"].as_str().is_some_and(|s|s.starts_with("重置 "))).count(),usize::from(label!="mini"));
+                }
+                let expected=match case {"extremes"=>vec![67.,31.],"unknown"=>vec![99.],"equal"=>vec![31.,99.],_=>vec![31.]};
+                for (ring,used) in rings.iter().zip(expected) {
+                    let fraction=if display=="已用" {used/100.} else {(100.-used)/100.};
+                    assert!((ring["fraction"].as_f64().unwrap()-fraction).abs()<1e-9);
+                    // 现有主题层会补轨道色；模板自身不覆盖它。
+                    assert_eq!(ring["track_color"],json!(palette.track));
+                }
+                assert_eq!(rings[0]["color"],json!(palette.accent));
+                let side=rings[0]["width"].as_f64().unwrap();
+                assert_eq!(side,cap);
+                let thick=(side*0.11).round().clamp(6.,12.);
+                let gap=(side*0.055).round().max(3.);
+                assert_eq!(rings[0]["thickness"].as_f64().unwrap(),thick);
+                if two {
+                    let inside=side-2.*(thick+gap);
+                    assert_eq!(rings[1]["width"].as_f64().unwrap(),inside);
+                    assert_eq!(rings[1]["thickness"].as_f64().unwrap(),(inside*0.13).round().clamp(5.,10.));
+                    for axis in ["x","y"] {assert_eq!(rings[0][axis].as_f64().unwrap()+side/2.,rings[1][axis].as_f64().unwrap()+inside/2.);}
+                    assert_eq!(rings[1]["color"],json!(palette.foreground));
+                }
+                let readings=nodes.iter().filter(|n|n["type"]=="text"&&n["font_size"].as_f64().unwrap()>=if label=="mini" {28.} else if label=="normal" {22.} else {28.}).collect::<Vec<_>>();
+                assert_eq!(readings.len(),if label=="mini"||!two {1} else {2});
+                let primary=if label=="mini"&&two {if case=="equal" {99.} else {31.}} else if case=="unknown" {99.} else if case=="extremes" {67.} else {31.};
+                assert_eq!(readings[0]["text"],json!(format!("{:.0}%",if display=="已用" {primary} else {100.-primary})));
+                assert_eq!(readings[0]["color"],rings[0]["color"]);
+                assert_eq!(readings[0]["font_size"],json!(if label=="mini" {28} else if label=="normal" {32} else {44}));
+                if !two && case=="unknown" {assert!(nodes.iter().any(|n|n["text"].as_str().is_some_and(|s|s.contains("周期未知"))));}
+                if label=="normal"&&case=="extremes" {
+                    let extra=nodes.iter().filter_map(|n|n["text"].as_str()).filter(|s|s.ends_with(" 99%")||s.ends_with(" 1%")).collect::<Vec<_>>();
+                    assert!(extra[0].contains("1天")&&extra[1].contains("周期未知"),"同值 used 必须保持原序：{extra:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn v0181_legacy_copies_keep_project_bytes_nano_money_and_empty_nodes() {
+    let old=include_str!("fixtures/subscription-usage-v0181.lua");
+    assert_eq!(old.as_bytes(),include_bytes!("../studio-templates/zen/legacy/subscription-usage-v0181.lua"));
+    assert_eq!(old.len(),8051);
+    let mut renderer=Renderer::new().unwrap();
+    for provider in ["kimi","deepseek"] {
+        for (variant,w,h) in [(SizeVariant::Nano,80.,40.),(SizeVariant::Mini,160.,80.),(SizeVariant::Normal,320.,160.),(SizeVariant::Large,480.,320.),(SizeVariant::Normal,320.,308.)] {
+            for state in ["ok","stale","disabled","waiting"] {
+                let mut b=bundle();let mut scene=Scene::parse(&b.source).unwrap();
+                let c=&mut scene.components[0];c.variant=Some(variant);c.width=w;c.height=h;
+                c.props.insert("source".into(),json!("CodexBar"));c.props.insert("provider".into(),json!(provider));c.props.insert("enabled".into(),json!(state!="disabled"));
+                for prop in ["show_reset","show_updated","show_pace","show_source","show_breakdown","show_details"] {c.props.insert(prop.into(),json!(true));}
+                b.source=toml::to_string(&scene).unwrap();
+                let mut p=redesign_data(provider);p[0]["stale"]=json!(state=="stale");
+                if state=="waiting" {p[0]["windows"]=json!([]);p[0]["balances"]=json!([]);p[0]["status"]=json!("waiting");}
+                let data=BTreeMap::from([("usage.providers".into(),p)]);
+                let current_bundle=b.clone();let current=SceneVm::new(&b).unwrap();let current_nodes=current.widgets[0].nodes(&data,0.,0.).unwrap();
+                b.scripts.insert("subscription_usage.lua".into(),old.into());
+                let bytes=b.export().unwrap();let recovered=Bundle::import(&bytes).unwrap();
+                let legacy=SceneVm::new(&recovered).unwrap();
+                assert_eq!(recovered.scripts["subscription_usage.lua"].as_bytes(),old.as_bytes());
+                assert_eq!(serde_json::to_value(&descriptors(&b).unwrap()["usage.subscription"].properties).unwrap(),serde_json::to_value(&descriptors(&bundle()).unwrap()["usage.subscription"].properties).unwrap());
+                let legacy_nodes=legacy.widgets[0].nodes(&data,0.,0.).unwrap();
+                assert!(legacy_nodes.iter().all(|n|n["type"]=="text"));
+                assert_eq!(bytes,recovered.export().unwrap());
+                if variant==SizeVariant::Nano||provider=="deepseek"||matches!(state,"disabled"|"waiting") {
+                    assert_eq!(legacy_nodes,current_nodes,"{provider}/{variant:?}/{state}");
+                    assert_eq!(png(&renderer.render(&legacy,&recovered,&data,0.,0.).unwrap().pixmap).unwrap(),png(&renderer.render(&current,&current_bundle,&data,0.,0.).unwrap().pixmap).unwrap());
+                }
+            }
+        }
     }
 }

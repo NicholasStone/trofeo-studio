@@ -6,11 +6,11 @@
 
 **This project was 100% written by AI and has not undergone human code review.**
 
-**Version:** `0.18.3` | **License:** `GPL-3.0-or-later`
+**Version:** `0.18.4` | **License:** `GPL-3.0-or-later`
 
 0.18.3 adds swaying, flute and violin animations, bringing the bundled pet to 25 actions and 2,866 frames. Default-enabled `follow_music` uses `media_state → media.state` to select five weighted idle actions during music playback, with complete clips and no consecutive repeats. Existing projects require an explicit draft upgrade, enabling the media input binding in the UI, and user application.
 
-0.18.1 redesigns subscription cards around larger readings and size-specific information budgets, with six optional fields disabled by default.
+0.18.4 introduces Apple Watch inspired concentric subscription rings for mini/normal/large/4×4: the outer ring shows the longest window and the inner ring the shortest. Nano, balances and the six optional fields retain their 0.18.1 behavior. See the [layout contract](docs/subscription-usage-v1.md#0184-圆环布局合同).
 
 v0.17.1 adds CodexBar-only Kimi, OpenCode Go and DeepSeek. DeepSeek displays a strictly parsed CNY balance instead of a percentage.
 

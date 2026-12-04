@@ -61,7 +61,7 @@ Kimi、OpenCode Go 沿用有界百分比窗口；`extraRateWindows[].usageKnown`
 
 直接 Command，无 shell。macOS 固定路径 `/opt/homebrew/bin/codex`、`/usr/local/bin/codex`、`/usr/local/bin/openusage`；不执行项目传入路径。CodexBar仅macOS固定`/opt/homebrew/bin/codexbar`、`/usr/local/bin/codexbar`，不通过PATH或直接App helper兜底；这些可为官方安装的symlink，凭证缓存访问及签名信任由CodexBar自身识别真实运行helper并管理，Studio不绕过该边界。每个子进程独占生命周期内的临时空cwd。整体超时15秒、stdout总256KiB/单行64KiB/256行，stderr丢弃。没有管道读取线程；Unix 杀进程组（含CLI包装器子进程）并 reap；其他平台终止/reap直接子进程。退出时取消并 join Monitor。Codex原生/OpenUsage在非macOS固定命令名称解析；CodexBar尚未实现其他平台，未作对应平台实机验收。
 
-0.18.1主读数nano/mini/normal/large为20/28/32/44px，小档只显示最紧张窗口的读数与时长，不轮播；normal默认2窗口，large与4×4按空间最多4窗口，附加信息占用行高时减少窗口数，不缩字号。单账号省略账号前缀、多账号仅匿名序号，窗口标签只取实际时长，未知时长不猜测。
+0.18.1的历史文本布局主读数nano/mini/normal/large为20/28/32/44px，小档只显示最紧张窗口的读数与时长，不轮播；normal默认2窗口，large与4×4按空间最多4窗口，附加信息占用行高时减少窗口数，不缩字号。0.18.4的百分比组件改用下文[圆环布局合同](#0184-圆环布局合同)；nano及余额继续沿用上述文本路径。单账号省略账号前缀、多账号仅匿名序号，窗口标签只取实际时长，未知时长不猜测。
 
 DeepSeek四档均显示余额金额，不显示百分比或进度条，忽略“剩余/已用”切换。nano/mini显示第一个匿名账号金额及其余账号数，normal最多2个、large最多4个余额；失效时显示STALE，关闭采集时不展示余额。
 
@@ -74,3 +74,17 @@ DeepSeek四档均显示余额金额，不显示百分比或进度条，忽略“
 新增show_reset、show_updated、show_pace、show_source、show_breakdown、show_details六个布尔属性，默认均false；重置/配速normal起，更新/短来源/余额拆分/安全明细large专用，4×4为normal预算。enabled/source/provider/refresh_seconds/accent/display及采集触发条件不变。
 
 可选window.pace仅含expected_used_percent/delta_percent/will_last_to_reset/stage：有限有界数值与7个官方stage枚举，未知/矛盾配速丢弃；不输出summary。余额可选paid_text/granted_text仅从精确人民币拆分语法提取；total格式不变，原描述不存储。provider.metrics最多8项，kind仅kimi_code_percent/kimi_other_percent/deepseek_requests，附匿名account序号及数值；Kimi用已知行progress.used/total，DeepSeek只认Usage段Requests的严格非负整数。无有效额度/余额的账号不提供附加明细，API keys/Top model/图表/任意label/value不透传，不猜周期或币种。可选格式不匹配在serde Known/Ignored边界丢弃，保留有效核心额度；旧快照缺失字段默认空且不序列化，旧复制Lua不自动迁移。
+
+## 0.18.4 圆环布局合同
+
+mini、normal、large、4×4的百分比路径使用参考 Apple Watch 运动条的同心圆环，数据仍取 `usage.providers`，不改规范化合同或渲染引擎。
+
+- 候选仅含时长已知的窗口。外环为最长窗口，内环为最短窗口；等长按原序选取并排除已占外环的同一条目。只有一个候选时只画外环、只显示一行主读数。全部时长未知时，外环回退为 used 降序（同值按原序）的首项，内环省略，标签显示“周期未知”。
+- 未被圆环选中的窗口按 used 降序（同值按原序）列出：mini不列，normal最多2行，large/4×4最多3行。附加信息优先占用预算，未展示窗口计入标题 ` · +N`。
+- `fraction=(display=="已用" ? used_percent : remaining_percent)/100`，数字与环同源同义；默认剩余随消耗收缩。外环使用accent（默认`#7AC6FF`），内环使用主题前景（默认`#E8E8EC`）；不传track_color，使用引擎`#2C2C34`默认值，不按阈值变色。
+- 环块边长`S=min(内容高,cap)`，cap为mini 60、normal 84、large 112、4×4 128。外环厚`clamp(round(S×0.11),6,12)`，间隙`max(3,round(S×0.055))`；内环边长`S−2(T_out+G)`，厚`clamp(round(S_in×0.13),5,10)`。环在内容区左侧垂直居中，文本从`pad+S+12`开始。
+- mini无标题，28px主读数取内环（单环时取外环）；14px caption分成模式/时长两行，保留剩余/已用语义与STALE前缀，常见时长不缩字。normal主读数32/22px，large与4×4为44/28px；normal/large把时长及显示语义放在同排，4×4把标签放在数字上方，中间文本行沿用normal的16px，保证未知时长与百分比可读。多账号仍用匿名序号。
+- show_reset在每个主读数下显示“重置 …”，normal 16px、large/4×4 18px。show_pace仅挂内环行，单环无配速行。show_updated/show_source/show_details继续仅large footer生效，show_breakdown继续只作用于large余额路径；4×4不扩大这四个开关的权限，六项仍默认关闭。
+- nano继续80×40、caption 12px/主读数20px的原文本分支：这个尺寸优先保证金额与读数可读性，不挤入环，也不缩字。DeepSeek余额、待采集/待配置/已关闭不画环，保留原文本渲染与stale语义。
+
+随包新增`legacy/subscription-usage-v0181.lua`精确副本；项目已复制的旧Lua打开、导出及渲染保持原字节，不自动升级。新建/显式替换脚本后才使用圆环模板。

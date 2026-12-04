@@ -1,7 +1,7 @@
 {
   "name": "trofeo-studio-app",
   "private": true,
-  "version": "0.18.3",
+  "version": "0.18.4",
   "scripts": {
     "build": "tauri build --bundles app",
     "dev": "tauri dev",
