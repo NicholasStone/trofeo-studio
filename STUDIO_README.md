@@ -237,7 +237,7 @@ Lua 禁用文件、系统命令和动态模块入口，设置内存、指令及�
 
 ## 天气与时钟
 
-新增“天气”（`weather.current`），四档尺寸均可用。辅助文字最小 14px，normal 的湿度/风速通常 16px、来源 14px，large 分别为 18px/16px；紧凑高度会重新排布底部信息行。属性“城市”默认上海，可填写中英文城市名，如“太原”“Tokyo”“Paris, France”；每个组件可设置不同城市，按城市名去重，最多同时采集 8 组城市/来源/定位模式。默认绑定 `weather.locations`（array），组件从中匹配自己的城市。实时显示气温（°C）、天气、湿度和风速（m/s），normal / large 显示城市当地的更新时间及 Open-Meteo 来源。
+新增“天气”（`weather.current`），四档尺寸均可用。辅助文字最小 14px，normal 的湿度/风速通常 16px、来源 14px，large 分别为 18px/16px；紧凑高度会重新排布底部信息行。属性“城市”默认上海，可填写中英文城市名，如“太原”“Tokyo”“Paris, France”；每个组件可设置不同城市，按城市名去重，最多同时采集 8 组城市/来源/定位模式。默认绑定 `weather.locations`（array），组件从中匹配自己的城市。实时显示气温（°C）、体感、天气、湿度和风速（m/s），normal / large 显示城市当地的更新时间及 Open-Meteo 来源。高窄卡按剩余高度自上而下补齐体感→湿度→风→逐日预报→日出日落，塞不下的行整行省略，底部保留来源行；数据未就绪时不显示占位行。
 
 城市检索由 [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) 提供；天气可手动选 [中国 CMA](https://open-meteo.com/en/docs/cma-api)、[日本 JMA](https://open-meteo.com/en/docs/jma-api)、[德国 DWD](https://open-meteo.com/en/docs/dwd-api)、[美国 NOAA](https://open-meteo.com/en/docs/gfs-api)、[英国 UKMO](https://open-meteo.com/en/docs/ukmo-api)，或原 Open-Meteo 自动源。它们是不同气象机构/模型的数据，统一通过 Open-Meteo 接入，并非互相独立的天气服务平台。无需密钥，使用公共非商业接口，底部保留机构与平台来源。UKMO数据许可为CC BY-SA 4.0，其余以提供方页面为准。
 

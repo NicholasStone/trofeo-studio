@@ -76,18 +76,29 @@ return {
    text(n,pad,8,w-2*pad,mini and 14 or 18,name,muted,"center")
    local y=32
    if c.props.show_icon then icon(n,(w-s)/2,y,s,value.code,value.is_day,c.theme) y=y+s+8 end
-   text(n,pad,y,w-2*pad,math.min(w*.3,large and 48 or 36),temp,c.props.accent,"center") y=y+math.min(w*.3,large and 48 or 36)+10
+   local ts=math.min(w*.3,large and 48 or 36)
+   text(n,pad,y,w-2*pad,ts,temp,c.props.accent,"center") y=y+ts+10
    text(n,pad,y,w-2*pad,16,description,nil,"center") y=y+24
-   if not mini then
-    text(n,pad,y,w-2*pad,14,"湿度 "..number(value.humidity,"%.0f","%"),muted,"center") y=y+22
-    text(n,pad,y,w-2*pad,14,"风 "..number(value.wind,"%.1f"," m/s"),muted,"center") y=y+26
-    local daily=value.daily or {}
-    if large then
-     local count=math.min(math.floor(c.props.forecast_days),#daily,math.max(0,math.floor((h-y-28)/24)))
-     for i=1,count do local d=daily[i] text(n,pad,y,w-2*pad,14,(d.date or ""):sub(6).." "..number(d.low,"%.0f","°").."/"..number(d.high,"%.0f","°"),muted,"center") y=y+24 end
+   -- 高窄卡按剩余高度自上而下补细节行：体感→湿度→风→逐日预报→日出日落。
+   -- 行预算用尽后靠后的行整行省略（塞不下就不显示），底部预留 22px 给来源行。
+   local daily=value.daily or {}
+   local line=mini and 19 or (large and 22 or 20)
+   local room=math.floor((h-28-y)/line)
+   local function row(t) if room<1 then return false end text(n,pad,y,w-2*pad,14,t,muted,"center") y=y+line room=room-1 return true end
+   if type(value.temperature)=="number" then
+    -- loading/unavailable 没有实测值，不摆 "--" 占位行，只留温度与描述。
+    if type(value.feels_like)=="number" then row("体感 "..number(value.feels_like,"%.0f","°")) end
+    row("湿度 "..number(value.humidity,"%.0f","%"))
+    row("风 "..number(value.wind,"%.1f"," m/s"))
+    local count=math.min(math.floor(c.props.forecast_days),#daily)
+    for i=1,count do local d=daily[i] if not row((d.date or ""):sub(6).." "..number(d.low,"%.0f","°").."/"..number(d.high,"%.0f","°")) then break end end
+    if c.props.show_sun and daily[1] and daily[1].sunrise and daily[1].sunset then
+     -- “日出 06:35 · 日落 16:53”约 148px；可用宽不足时拆成两行，避免居中被裁。
+     if w-2*pad>=150 then row("日出 "..hm(daily[1].sunrise).." · 日落 "..hm(daily[1].sunset))
+     else row("日出 "..hm(daily[1].sunrise)) row("日落 "..hm(daily[1].sunset)) end
     end
-    if y+20<h then text(n,pad,h-22,w-2*pad,14,value.source or "Open-Meteo",muted,"center") end
    end
+   if h-22>=y then text(n,pad,h-22,w-2*pad,14,value.source or "Open-Meteo",muted,"center") end
    return n
   end
   if tiny then

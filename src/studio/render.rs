@@ -1458,6 +1458,177 @@ mod tests {
         }
     }
     #[test]
+    fn tall_weather_cards_fill_remaining_height_with_details() {
+        // 用户现场 5×8 逻辑格（48×12 网格）折算约 191×295、variant=mini：tall 卡此前只有
+        // 名称/图标/温度/描述，底部留白过大。回归锁定：详情行按剩余高度自上而下补齐
+        // （体感→湿度→风→逐日预报→日出日落），塞不下的行整体省略，任何行不溢出画布。
+        let mut b = Bundle::zen();
+        b.source = include_str!("../../studio-templates/legacy-v0.8/project.toml").into();
+        let mut scene = Scene::parse(&b.source).unwrap();
+        scene.canvas.grid.enabled = false;
+        scene.components.truncate(1);
+        let c = &mut scene.components[0];
+        c.component = "weather.current".into();
+        c.x = 0.;
+        c.y = 0.;
+        c.props.clear();
+        c.bindings.clear();
+        c.bindings.insert("weather".into(), "@default".into());
+        let mut renderer = Renderer::new().unwrap();
+        let artifacts =
+            std::env::var_os("TROFEO_WEATHER_TALL_ARTIFACTS").map(std::path::PathBuf::from);
+        if let Some(dir) = &artifacts {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let detail = |t: &str| {
+            ["体感", "湿度", "风 ", "12-", "日出"].iter().any(|p| t.starts_with(p))
+                || t.contains("Open-Meteo")
+        };
+        // (宽, 高, variant, 预期出现, 预期缺席)：191×295 为 5×8 实占几何；120×160 塞不下
+        // 任何详情行；180×320 与 360×440 验证 normal/large 各自的行距预算（大卡可装下
+        // 全部 5 日预报加日出日落一行）。
+        for (w, h, variant, wants, absent) in [
+            (
+                191.,
+                295.,
+                SizeVariant::Mini,
+                vec![
+                    "体感 17°",
+                    "湿度 62%",
+                    "风 2.8 m/s",
+                    "12-01 9°/19°",
+                    "12-02 8°/18°",
+                    "Open-Meteo",
+                ],
+                vec!["12-03", "日出"],
+            ),
+            (
+                120.,
+                160.,
+                SizeVariant::Mini,
+                vec!["上海", "18°", "多云"],
+                vec!["体感", "湿度", "风 ", "12-", "Open-Meteo"],
+            ),
+            (
+                180.,
+                320.,
+                SizeVariant::Normal,
+                vec![
+                    "体感 17°",
+                    "湿度 62%",
+                    "风 2.8 m/s",
+                    "12-01 9°/19°",
+                    "12-02 8°/18°",
+                    "Open-Meteo",
+                ],
+                vec!["12-03", "日出"],
+            ),
+            (
+                360.,
+                440.,
+                SizeVariant::Large,
+                vec![
+                    "体感 17°",
+                    "湿度 62%",
+                    "风 2.8 m/s",
+                    "12-01 9°/19°",
+                    "12-02 8°/18°",
+                    "12-03 7°/17°",
+                    "12-04 6°/16°",
+                    "12-05 5°/15°",
+                    "日出 06:35 · 日落 16:53",
+                    "Open-Meteo",
+                ],
+                vec![],
+            ),
+        ] {
+            scene.components[0].width = w;
+            scene.components[0].height = h;
+            scene.components[0].variant = Some(variant);
+            b.source = super::super::model::rewrite(&b.source, &scene).unwrap();
+            let vm = SceneVm::new(&b).unwrap();
+            let data = BTreeMap::from([(
+                "weather.locations".into(),
+                super::super::weather::demo(&["上海".into()]),
+            )]);
+            let rendered = renderer.render(&vm, &b, &data, 0., 0.).unwrap();
+            assert!(rendered.errors.is_empty(), "{w}x{h}: {:?}", rendered.errors);
+            if let Some(dir) = &artifacts {
+                std::fs::write(
+                    dir.join(format!("weather-tall-{w}x{h}-{variant:?}.png")),
+                    png(&rendered.pixmap).unwrap(),
+                )
+                .unwrap();
+            }
+            let nodes = vm.widgets[0].nodes(&data, 0., 0.).unwrap();
+            let mut rows = Vec::new();
+            let mut forecast = 0;
+            for n in &nodes {
+                if n["type"] != "text" {
+                    continue;
+                }
+                let size = n["font_size"].as_f64().unwrap();
+                assert!(size >= 14., "{w}x{h}: {n}");
+                assert!(n["y"].as_f64().unwrap() + size <= h as f64 + 0.5, "{w}x{h}: {n}");
+                let text = n["text"].as_str().unwrap();
+                if text.starts_with("12-") {
+                    forecast += 1;
+                }
+                if detail(text) {
+                    rows.push(n);
+                }
+            }
+            for want in &wants {
+                assert!(
+                    nodes.iter()
+                        .any(|n| n["text"].as_str().is_some_and(|t| t.contains(want))),
+                    "{w}x{h}: 缺少 {want}"
+                );
+            }
+            for miss in &absent {
+                assert!(
+                    !nodes
+                        .iter()
+                        .any(|n| n["text"].as_str().is_some_and(|t| t.contains(miss))),
+                    "{w}x{h}: 不应出现 {miss}"
+                );
+            }
+            // 详情行按行距不重叠，行数正好等于预算：mini 2 条预报、normal 2 条、large 5 条。
+            for pair in rows.windows(2) {
+                assert!(
+                    pair[0]["y"].as_f64().unwrap() + pair[0]["font_size"].as_f64().unwrap() + 2.
+                        <= pair[1]["y"].as_f64().unwrap(),
+                    "{w}x{h}: 行距不足"
+                );
+            }
+            assert_eq!(
+                forecast,
+                if variant == SizeVariant::Large { 5 } else if w > 130. { 2 } else { 0 },
+                "{w}x{h}: 预报行数"
+            );
+        }
+        // 数据未就绪（空 locations→loading）：只显示名称/温度/描述，详情行与来源不出现。
+        scene.components[0].width = 191.;
+        scene.components[0].height = 295.;
+        scene.components[0].variant = Some(SizeVariant::Mini);
+        b.source = super::super::model::rewrite(&b.source, &scene).unwrap();
+        let vm = SceneVm::new(&b).unwrap();
+        let data = BTreeMap::from([("weather.locations".into(), json!([]))]);
+        let rendered = renderer.render(&vm, &b, &data, 0., 0.).unwrap();
+        assert!(rendered.errors.is_empty(), "{:?}", rendered.errors);
+        let nodes = vm.widgets[0].nodes(&data, 0., 0.).unwrap();
+        assert!(nodes
+            .iter()
+            .any(|n| n["text"].as_str().is_some_and(|t| t.contains("正在读取"))));
+        // loading 态沿用既有行为：来源行可出现，但没有任何指标/预报/日出日落行。
+        let metric = |t: &str| {
+            ["体感", "湿度", "风 ", "12-", "日出"].iter().any(|p| t.starts_with(p))
+        };
+        assert!(nodes
+            .iter()
+            .all(|n| n["text"].as_str().is_none_or(|t| !metric(t))));
+    }
+    #[test]
     fn weather_city_bindings_and_inline_clock_render_at_every_size() {
         let mut b = Bundle::zen();
         b.source = include_str!("../../studio-templates/legacy-v0.8/project.toml").into();
