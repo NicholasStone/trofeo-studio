@@ -1,3 +1,12 @@
+## 2026-12-04：0.18.3 已发布（第 6 轮 C6 裁决收口）
+
+- 公开仓库：`NicholasStone/trofeo-studio`，`main` 最终公开 SHA：`c1adcdd93f196416eb6ce4d960a2c8d7f05091b2`；推后独立 `ls-remote` 确认 HEAD/main 一致，相对 `baa1eb7` 恰新增 1 个提交。
+- C6 停点：第 5 轮 18 处命中 → 监督者裁决 → 改写当前树 1 处文档串 + 豁免仅历史 17 处；未重写已公开历史。
+- 候选 SHA 映射：`0b923a9dd05950c1315d813b4462fa892330c9ed` → `c1adcdd93f196416eb6ce4d960a2c8d7f05091b2`；amend 仅作用于从未推送的本地候选。
+- 门禁：当前树和新提交新增内容零真实命中，凭据/个人路径/内网 IP 全历史零真实命中；18 行位置收据均完成 blob 候选树不可达及所在提交为 `baa1eb7` 祖先的机械验证。修正前文档串也存在于 `baa1eb7`，其历史 blob 同样验证通过。
+- 本轮仅修改一行 Python 文档串；`compile()`、零引用复核及 `git diff --check` 通过，未重建产物或重跑测试；仅通过 `ssh.github.com:443` 推送 `studio`。
+- 收口报告：`CODEX_REPORT.md`；最终检查：`artifacts/release-0183/round6-final-checks.json`；逐条收据：`artifacts/release-0183/round6-exemption-receipts.json`。
+
 ## 2026-12-04：第5轮0.18.3本地归档完成，C6全树／历史扫描阻断（未推送）
 
 - 工作仓库源码提交：`6420bad400341971928697370d3fb458a66f0459`（v0.15–v0.18.3累积主题），384文件／+448 −65，包含原HANDOFF未提交历史及监督者后验证修正；提交前后diff检查通过。origin上游未动。
