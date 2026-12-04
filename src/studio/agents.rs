@@ -528,7 +528,7 @@ impl Session {
         }
         .to_string();
         if !live
-            && ((matches!(state.as_str(), "running" | "thinking") && age > 120_000)
+            && ((matches!(state.as_str(), "running" | "thinking" | "reviewing") && age > 120_000)
                 || (state.starts_with("waiting_") && age > 900_000))
         {
             state = "unknown".into();
@@ -595,17 +595,23 @@ impl Session {
         }
     }
 }
-fn priority(s: &Snapshot) -> (u8, u64) {
+fn priority(s: &Snapshot) -> (u8, u64, &str, &str) {
     (
         match s.state.as_str() {
+            "running" | "working" | "tool" => 9,
+            "reviewing" | "result" | "tool_result" => 8,
+            "thinking" => 7,
             "waiting_approval" => 6,
             "waiting_input" => 5,
-            "reviewing" => 4,
-            "error" | "running" | "thinking" => 3,
-            "completed" | "interrupted" => 2,
+            "error" => 4,
+            "completed" => 3,
+            "interrupted" => 2,
+            "idle" => 1,
             _ => 0,
         },
         s.updated_at,
+        &s.provider,
+        &s.session_id,
     )
 }
 fn missing(provider: &str, running: bool) -> Snapshot {
@@ -1063,7 +1069,7 @@ impl Reader {
             let count = sessions.len();
             let mut best = sessions
                 .into_iter()
-                .max_by_key(priority)
+                .max_by(|a, b| priority(a).cmp(&priority(b)))
                 .unwrap_or_else(|| missing(provider, processes.alive(provider)));
             best.session_count = count;
             let (status, message) = hook_connection(&self.home, &self.data_dir, provider, received);
@@ -1201,6 +1207,12 @@ pub fn demo() -> Vec<Snapshot> {
         .collect()
 }
 pub fn insert(values: &mut BTreeMap<String, Value>, snapshots: &[Snapshot]) {
+    insert_at(values, snapshots, now_ms());
+}
+
+/// A fresh event is evidence even without a named client process (CLI hooks may
+/// outlive their parent). Invalid/expired events never contribute attention.
+fn insert_at(values: &mut BTreeMap<String, Value>, snapshots: &[Snapshot], now: u64) {
     values.insert("agents.snapshots".into(), json!(snapshots));
     for s in snapshots {
         for (key, value) in [
@@ -1220,6 +1232,30 @@ pub fn insert(values: &mut BTreeMap<String, Value>, snapshots: &[Snapshot]) {
             values.insert(format!("agents.{}.{key}", s.provider), value);
         }
     }
+    let mut candidates = snapshots.iter().filter(|s| PROVIDERS.iter().any(|p| p.0 == s.provider)).cloned().collect::<Vec<_>>();
+    for s in &mut candidates {
+        let ttl = match s.state.as_str() {
+            "running" | "working" | "tool" | "thinking" | "reviewing" | "result" | "tool_result" => 120_000,
+            "waiting_approval" | "waiting_input" => 900_000,
+            "completed" | "error" | "interrupted" => 30_000,
+            _ => u64::MAX,
+        };
+        // Live records are checked against a living owner on every collection.
+        if s.source != "客户端实时状态" && now.saturating_sub(s.updated_at) > ttl {
+            s.state = "stale".into();
+        }
+        s.needs_attention = matches!(s.state.as_str(), "waiting_approval" | "waiting_input");
+    }
+    let best = candidates.iter().filter(|s| priority(s).0 > 0).max_by(|a,b| priority(a).cmp(&priority(b)));
+    let state = best.map(|s| s.state.as_str()).unwrap_or_else(|| {
+        if candidates.iter().any(|s| s.state == "stale") { "stale" }
+        else if candidates.iter().any(|s| s.state != "offline") { "unknown" }
+        else { "offline" }
+    });
+    values.insert("agents.any.state".into(), json!(state));
+    values.insert("agents.any.needs_attention".into(), json!(best.is_some_and(|s| s.needs_attention)));
+    values.insert("agents.any.provider".into(), json!(best.map(|s| s.provider.as_str()).unwrap_or("")));
+    values.insert("agents.any.updated_at".into(), json!(best.map(|s| s.updated_at).unwrap_or(0)));
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1698,6 +1734,71 @@ pub fn hook_cli(args: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn any_activity_priority_ties_expiry_and_offline_are_deterministic() {
+        use super::*;
+        let now = 2_000_000;
+        let mut snapshots = Vec::new();
+        for (provider, state, age) in [("dsh","waiting_approval",0), ("codex","thinking",20), ("kimi","completed",0), ("claude","error",0), ("cursor","reviewing",30)] {
+            let mut s = missing(provider, false);
+            s.state=state.into(); s.updated_at=now-age; s.needs_attention=true;
+            snapshots.push(s);
+        }
+        let mut values=BTreeMap::new();
+        for _ in 0..5 {
+            insert_at(&mut values,&snapshots,now);
+            assert_eq!(values["agents.any.state"],"reviewing");
+            assert_eq!(values["agents.any.needs_attention"],false);
+            assert_eq!(values["agents.any.provider"],"cursor");
+            snapshots.rotate_left(1);
+        }
+        snapshots.retain(|s| !matches!(s.state.as_str(),"thinking"|"reviewing"));
+        insert_at(&mut values,&snapshots,now);
+        assert_eq!(values["agents.any.state"],"waiting_approval");
+        assert_eq!(values["agents.any.needs_attention"],true);
+        snapshots.retain(|s| s.state!="waiting_approval");
+        insert_at(&mut values,&snapshots,now);
+        assert_eq!(values["agents.any.state"],"error");
+        insert_at(&mut values,&snapshots,now+30_001);
+        assert_eq!(values["agents.any.state"],"stale");
+        assert_eq!(values["agents.any.needs_attention"],false);
+        for (state, ttl) in [("running",120_000),("thinking",120_000),("reviewing",120_000),("waiting_input",900_000),("completed",30_000)] {
+            let mut s=missing("codex",false); s.state=state.into(); s.updated_at=now;
+            insert_at(&mut values,&[s.clone()],now+ttl);
+            assert_eq!(values["agents.any.state"],state);
+            insert_at(&mut values,&[s],now+ttl+1);
+            assert_eq!(values["agents.any.state"],"stale");
+        }
+        let mut a=missing("codex",false); a.state="running".into(); a.updated_at=now;
+        let mut b=a.clone(); b.provider="kimi".into();
+        for list in [vec![a.clone(),b.clone()],vec![b,a]] {
+            insert_at(&mut values,&list,now);
+            assert_eq!(values["agents.any.provider"],"kimi");
+        }
+        insert_at(&mut values,&[missing("codex",false)],now);
+        assert_eq!(values["agents.any.state"],"offline");
+        insert_at(&mut values,&[missing("codex",true)],now);
+        assert_eq!(values["agents.any.state"],"unknown");
+        insert_at(&mut values,&[],now);
+        assert_eq!(values["agents.any.state"],"offline");
+        assert_eq!(values["agents.any.needs_attention"],false);
+    }
+
+    #[test]
+    fn multiple_sessions_of_one_provider_do_not_hide_activity() {
+        use super::*;
+        let temp=Temp::new();
+        let data=temp.0.join("data");
+        receive_hook("codex",&data,&json!({"session_id":"busy","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t"})).unwrap();
+        receive_hook("codex",&data,&json!({"session_id":"wait","hook_event_name":"PermissionRequest","tool_name":"Bash","requires_user_input":true})).unwrap();
+        receive_hook("codex",&data,&json!({"session_id":"done","hook_event_name":"Stop"})).unwrap();
+        let all=Reader::new(temp.0.join("empty-home"),data).read(&Processes::default());
+        let codex=all.iter().find(|s|s.provider=="codex").unwrap();
+        assert_eq!(codex.state,"running"); assert_eq!(codex.session_count,3);
+        let mut values=BTreeMap::new(); insert(&mut values,&all);
+        assert_eq!(values["agents.any.state"],"running");
+        assert_eq!(values["agents.any.needs_attention"],false);
+    }
     use super::*;
     struct Temp(PathBuf);
     impl Temp {
@@ -1992,7 +2093,7 @@ mod tests {
         assert_eq!(state(&cached.session, "codex"), "interrupted");
     }
     #[test]
-    fn hook_source_outranks_same_session_log_and_waiting_sessions_outrank_newer_busy_ones() {
+    fn hook_source_outranks_same_session_log_and_busy_sessions_outrank_waits() {
         let temp = Temp::new();
         let home = temp.0.join("home");
         let data = temp.0.join("data");
@@ -2010,7 +2111,7 @@ mod tests {
         let mut busy = codex.clone();
         busy.state = "running".into();
         busy.updated_at += 1000;
-        assert!(priority(codex) > priority(&busy));
+        assert!(priority(codex) < priority(&busy));
     }
     #[test]
     fn hook_connection_distinguishes_configuration_events_and_unreadable_settings() {

@@ -1,3 +1,169 @@
+## 2026-12-04：第3轮0.18.2发布文档已清理并复扫通过（未推送）
+
+- 新候选`baa1eb7615e76b0178fec1174dfded9ddc26251b`，父提交`8e816b1`；旧候选`ecc7af49805d297ef0c8129d27d8fe3e509e51d9`仅amend一次，作者/作者日期/信息保持，diff --check零输出，副本工作树干净。
+- 监督者裁决7处阻断+38处内部引用及“初轮”候选已逐条处理。英文README工作区版补清8处引用/1处轮次并带入；印尼文零命中且与基线一致，两份均已同步候选。
+- 新HEAD相对基线完整文本复扫86个blob/1,548,178字节，C1/C2/C3/C5及内部引用零真实命中。23处instance.json为产品/测试形态，5处npm版本/URL为误报；3351个PNG及全部非目标文档blob未变，继承第2轮二进制结论。
+- 相对第2轮只改6份文档，无新增/删除文件；相对公开基线3403 A+34 M/零D，共3437文件。英文README撤销基线保护新增1 M，解释任务书旧计数33 M的偏差；LICENSE/.github未改。
+- 推送待监督者；工作仓库开发提交仍待监督者，HEAD保持`73b14654952879fa33e17a57f20e002614aad823`，本轮未尝试git add/commit。未构建/跑测试、未操作真实App或草稿/save/apply。报告`CODEX_REPORT.md`第3轮，逐项处置/复扫及证据`artifacts/release-0182/round3-*`。以下为历史记录。
+
+## 2026-12-04：0.18.2 定版构建与脚本交接完成（未切换真实 App）
+
+- 9个版本/锁文件升0.18.2，CHANGELOG及三份README同步音乐行为与迁移决定；不新增宠物自动迁移，旧脚本/素材/生产校验/既有断言保留。新模板follow_music默认开启、media_state→media.state；播放中idle/idle_hum约半，Agent/独占/终态/冻结语义不变。
+- 离线cargo check、全量Rust单线程299 passed/27 ignored/0 failed（含音乐9项）、前端27项与生产构建、CLI release/version、原生1项/release/staging全部通过。CLI/原生deep/strict ad-hoc验签与22动作2506帧、旧845帧、6份legacy（含pet-native-v0181.lua）、usage标记和许可核验通过。
+- 独立原生包`target/pet-music-native/staging-0.18.2/release/bundle/macos/Trofeo Studio.app`，arm64/ad-hoc、142,182,664字节/135.60MiB；CLI `target/release/trofeo-studio`，随包目录`artifacts/release-0182/cli-package/`。运行包目录未写入。
+- supervisor顺序：`ops-backup.py --execute` → `ops-switch.py --execute` → `ops-pet-draft-upgrade.py --execute` → `ops-live-smoke.py --execute`，均位于`artifacts/release-0182/`；七项/旧包备份、动态PID/端口、严格六文件/指纹/组件比较、一次精确pet.lua PUT及revision/valid+1、applied/saved不变、ZIP仅一条目变化；不匹配跳过，不save/apply。语法/4项dry-run/7项合成验证通过，审计real-operations.jsonl、收据result.json，精确顺序与预期见SUPERVISOR.md。
+- 真实只读GET实测revision/valid/applied26、saved0、13组件/2场景，媒体paused、帧197517→197523，USB/音频/显示/诊断健康；场景数与任务书旧快照6不同，脚本重新捕获相对基线。真实宠物media_state未绑定，旧实例需用户界面启用@default或media.state再自行应用；API不公开动作节点，真实哼歌待用户播放观察。
+- 本轮未真实备份/切换/PUT，未退出或启动真实App，未save/apply、接USB或改音频/显示，无commit/push。报告`CODEX_REPORT.md`、全部日志/机器收据`artifacts/release-0182/`；上一轮报告副本previous-CODEX_REPORT.md。以下为历史记录。
+
+## 2026-12-04：宠物音乐联动已完成（源码与隔离验证，未发布）
+
+- 新模板增加默认开启的“跟随音乐哼歌”及 `media_state → media.state` 默认绑定；音乐播放、待机且非独占时使用 idle/idle_hum 两段池，沿用完整片段、不重复及待机间隔，哼歌约半。暂停/停止/缺失/关闭恢复原池；音乐起停进入 identity，Agent/独占优先，终态完成标记、回待机边界与冻结时钟保留。
+- Rust VM 与前端的 provider 默认来源仅改写 state/needs_attention，媒体保留自身绑定。新增9项 SceneVm/Renderer 音乐回归及1项前端测试；保存修改前模板 `legacy/pet-native-v0181.lua` 仅作回归基准。旧精确迁移链/旧脚本字节原样，未新增自动宠物迁移；旧项目需后续显式升级草稿、启用音乐绑定并由用户自行应用。PNG/manifest/CLIPS/校验、最小mini及旧nano合同均保留。
+- cargo check、完整Rust单线程 299 passed/27 ignored/0 failed、前端27项与生产构建通过。首次默认并行测试的既有JPEG 20ms断言测得22ms失败，原断言在完整单线程复跑通过，未修改测试阈值。报告 `CODEX_REPORT.md`，日志/汇总 `artifacts/pet-music/`。
+- 全部验证使用临时 `TROFEO_AGENT_HOME` 与图片输出目录；未读写真实Trofeo用户项目、未调用或重启运行App、未接USB、未发布或升级真实草稿、无commit/push。以下为历史记录。
+
+## 2026-12-04：0.18.1发布、切换与订阅Lua草稿升级完成
+
+- usage16、SceneVm8/9600组合、Lua核心5、前端26/check/构建、CLI release、原生1项/release、两套deep/strict验签与diff全过。新包142,108,168字节（135.52MiB），arm64/ad-hoc；0.18.1同路径新PID25826/127.0.0.1:62047，旧22692正常退出，约3.143秒就绪。
+- 切换备份target/codexbar-fit-backup-20261204-081430含七项+旧0.18.0包全哈希；旧包另保留pre-0.18.1.app。即时基线13组件/revision11/applied11/saved0、指纹c922332f...12a0，切换后六文件/指纹/组件数完全相同，内存计数重建1/1/0。USB输出、音频true、屏幕非黑/亮度100、诊断空；预览289→293/live286→294。用户当前两定时开关均关闭，原样保留，无显示恢复/控制。
+- 切换终验后另备份target/codexbar-fit-backup-20261204-081650七项；一次PUT project精确替换subscription_usage.lua（7dd66ca4...3e7→c6797d9f...03e1），371 ZIP条目仅此变化。revision1→2/valid2、applied1/saved0不变；除draft外六文件相同、13组件，指纹c922332f...12a0→75541e52...48ff。六开关boolean/default=false已核对，新预览1485→1489/live1482→1490。
+- 仅草稿升级，用户界面确认后自行应用。无save/apply/手改ZIP/主动供应商查询/CodexBar私有访问/浏览器或硬件控制/commit/push。报告与机器收据artifacts/usage-redesign/（release-0.18.1与project-script-upgrade子目录）；发布任务完成。以下为历史记录。
+
+## 2026-12-03：0.18.0发布与切换完成
+
+- 全量22段2506帧/80.5117MiB；最小mini，旧nano加载原样渲染。Rust286/27ignored、人物像素5、前端26、Chrome60、原生1项、cargo check、两套deep/strict验签与diff通过。冒烟以单一预览Frame.seq计数11.6127fps验证渲染，传输6.0214fps独立记录，定格2.00836fps/JPEG不变；截图均等两个新帧。
+- 0.18.0 arm64/ad-hoc包142,026,008字节（135.45MiB），同路径target/codexbar-fit-native/release/bundle/macos/Trofeo Studio.app；旧87603正常退出，新22692/127.0.0.1:58979，约2.66秒就绪。
+- 备份target/codexbar-fit-backup-20261203-235826含七项/旧包全部哈希，pre-0.18.0.app也保留。即时13组件→13，六文件/草稿指纹fa7ed665...95f6一致；重启内存计数41/41/0→1/1/0，未保存/应用。USB输出、音频true、预览105→109/live102→110、显示原设置、诊断空；23:59核验屏幕非黑，00:00–08:00黑屏按原设置运行，未控制显示。
+- 真实审计10项HTTP全GET，无供应商采集请求或控制写入。真实pet.lua/素材与1旧nano未升级，需另行批准项目升级及确认fps后才可获得12fps。无commit/push，当前待办为空。artifacts/pet-12fps/report.md/result.json/commands.json/backup.json为交付收据。以下为历史记录。
+
+## 2026-12-03：0.17.1已切换，末次基线变化待确认
+
+- 用户确认12组件草稿为基线后恢复发布：七项/旧包备份`target/codexbar-fit-backup-20261203-173847`，原生arm64/ad-hoc包82,023,880字节（78.22MiB），两套deep/strict验签和切换前diff通过。既有Rust59/3ignored、前端24、Chrome57与cargo check保留。
+- 旧PID74429正常退出，原路径新0.17.1 PID87603/127.0.0.1:60773，切换2.14秒。首轮六文件字节/指定草稿指纹均不变，12组件；重启计数1/applied0/saved0，保留未应用草稿语义；USB输出、音频启用、屏幕未黑、亮度100/00:00–08:00未激活、诊断空，两个新预览帧推进。
+- 末次复核exit1：指纹变为c5b40f2ebcfb23f0f6f64c6a782c0cffe393e4ea6787a1a9ffbb12a5096cdf16，revision7/applied7/saved0；只读文件比较为draft.zip/applied.zip不同，其余四项仍一致。来源未判定，本轮未调用保存/应用或写回真实数据；遵令停止，未回退/重试。新App保留运行，旧包/备份保留，需监督者确认后局部复验。无commit/push。
+- `artifacts/codexbar-fit/release-0.17.1/`包含report.md、result.json、commands.json、backup.json、切换前后状态/PNG/JPEG及final-file-differences.json。以下为历史记录。
+
+## 2026-12-03：0.17.1发布暂停（现场12组件，与要求11不符）
+
+- 源码/9处版本与锁文件已升0.17.1；cargo check、Rust59 passed/3既有ignored、前端24/build、release CLI、隔离Chrome57通过。
+- 备份前现场检查exit1：PID74429/端口57781，真实草稿revision8/valid8/applied1/saved0、12组件；USB输出中、音频启用、屏幕未黑屏/亮度100、00:00–08:00黑屏未激活、诊断为空。与本轮明确11组件基线冲突，遵守“任一失败即停止”。
+- 失败发生复制前：未创建七项数据/旧包备份，未打包/覆盖原生bundle，未退出或切换真实App；当前运行包仍0.17.0。未保存/应用草稿、未改显示、无commit/push；后续两套包验签/diff/切换未执行。
+- 需确认是否以当前12组件草稿为新基线后继续，不能擅改断言或项目。报告、result.json、commands.json、现场状态：`artifacts/codexbar-fit/release-0.17.1/`。以下为历史记录。
+
+## 2026-12-03：CodexBar三供应商扩展（源码验收完成，未打包/切换）
+
+- 保持0.17.0，CodexBar 16项与OpenUsage 13项白名单分离；官方v0.85.0生成清单逐项核实kimi/opencodego/deepseek。DeepSeek仅严格人民币金额，匿名最多4账号，无百分比/进度条；失败保留余额与时间并stale。
+- 隔离usage单元15、SceneVm/Lua5、前端24、前端build、cargo check与测试CLI debug build通过。真实三家各一次、刷新3600秒：Kimi3窗口、OpenCode Go4窗口、DeepSeek1余额/0窗口，隐私扫描通过；数据就绪后2预览帧的PNG/JPEG已目视确认。脚本/机器收据/中文报告：`artifacts/codexbar-fit/provider-extend/`。
+- 当前真实App仅只读ps：PID74429、启动16:15:13、codexbar-fit-native路径前后一致；未调用其API/发信号，未读写真实项目/草稿/设置、CodexBar私有文件/凭证/缓存或操作USB/音频/显示/黑屏，不启动CodexBar App。临时Studio PID81357正常退出0并清理。未构建原生App、不commit/push；后续发布由监督者安排。以下为历史切换记录。
+
+## 2026-12-03：0.17.0 合并contain/cover与CodexBar（已验收并切换）
+
+- 监督者独立复跑：cargo check、宠物28 passed/1既有ignored、usage后端12＋SceneVm4、原生1、前端24、隔离Chrome宠物29＋usage28、两套deep/strict验签与git diff --check全部通过。收据在 `artifacts/codexbar-fit/supervisor/`。
+- 当前运行 `target/codexbar-fit-native/release/bundle/macos/Trofeo Studio.app`，PID **72174**，webserver，127.0.0.1:56213；0.17.0 arm64，82,041,272字节，ad-hoc／未公证。旧PID59114经系统退出事件正常停止。切换前备份 `target/codexbar-fit-backup-20261203-153509`。
+- 切换前现场为草稿revision7／applied4、11个组件；未保存或应用草稿。切换后project/draft/applied.zip及display/runtime/ui.json逐字节一致，草稿SHA `6fd4f574c5b94d3bba09fd3426510246d69cf6de0bd855cbc8c5a931b612b610`不变，新进程revision/applied=1/1。
+- USB“输出中”、音频启用、帧808→880、诊断为空；内置宠物22动作生效且thinking_deep已移除。屏幕未黑屏、亮度100，00:00–08:00定时黑屏当前未激活，显示设置未改。无Git commit。最终收据 `artifacts/codexbar-fit/live/switch-result.json`。
+
+### Codex实现与隔离验收记录（切换前历史）
+
+- 已核对0.16.1真实完成状态：22动作845帧统一主体修正与独立包已完成、未由监督者切换。本轮继承素材和全部语义，不重建。未发布合并版本使用0.17.0。
+- 新增宠物fit默认contain/可选cover，自动crop按min/max与底部锚定，图片区clip保护状态栏；精确0.16.1Lua内存迁移，定制脚本不改。
+- CodexBar使用官方usage JSON、固定路径与核实ID，规范化公开窗口/套餐/时间字段，匿名多账号和stale保留，不读私有文件/凭证、不启动App；CLI可刷新，文档/UI明确此信任边界。
+- 最终隔离验收：Rust55 passed/3既有ignored（宠物28、usage后端12/SceneVm4、场景/外部10、原生1），前端24，Chrome57（宠物29/usage28）、隐私产物扫描、cargo check、CLI/App构建和两套deep/strict验签通过。最终diff检查随commands.json记录。
+- 独立App：target/codexbar-fit-native/release/bundle/macos/Trofeo Studio.app，0.17.0 arm64，82,041,272字节/78.24MiB，ad-hoc、未公证；22动作845帧847文件及当前Lua/前端/许可、CodexBar编译标记均核验。前两套App不覆盖，本轮不启动/安装/切换。
+- 12:45官方额度导致自动审批未完成、准备中的命令未执行；15:14（晚于14:35）从真实断点恢复。只修旧文案断言，补完未完成宠物回归。复核发现CodexBar spawn NotFound误报OpenUsage，回归修复前exit101，修复后重建并验收，未删断言/放宽隐私要求。
+- 报告artifacts/codexbar-fit/implementation-report.md，机器结果result.json、commands.json、privacy.json及两套package.json；contain/cover对比图已目视检查，主动裁切和CodexBar刷新/凭证信任边界已明确。所有运行验收仅临时项目/数据/Agent home/Chrome profile、--no-usb和合成额度，不查询真实账号、不碰真实App/项目/数据/USB/音频/显示、不commit。交监督者复验、备份并自动切换。
+
+## 2026-12-03：0.16.1 人物主体尺度修复（全部完成，未切换）
+
+- 本轮只读本地WebM离线重建，thinking_deep从内置素材/清单/随机池/生成目标与转换收据移除；22动作845帧，28,496,884字节（27.18MiB）。
+- 源人物共享坐标/尺度，统一视窗[72,0,176,175]、中轴160/落脚174，固定相同顶部特效余量；全部保留RGBA像素与装饰完整，旧导入素材/脚本兼容语义不变。普通idle稍小是保守留白取舍。
+- 测量用躯干连通域高度/有效面积及蓝色人物材质，非crop框或整图alpha；4×4中位高度最大/最小1.1845→1.0426，蓝色人物材质1.5589→1.1433；idle高度-14.86%是保守留白取舍。全动作4×4、四档、前后及六页边缘极值图已目视复核，上游爱心平顶原样保留。报告artifacts/pet-visual-consistency/implementation-report.md。
+- 隔离验收：Rust68 passed/3既有ignored、Python4、前端24/生产build、Chrome41，cargo check、CLI/release及独立原生build、两套deep/strict验签通过。App 0.16.1 arm64，81,990,952字节/78.19MiB，ad-hoc未公证；全部847素材/22源SHA、当前Lua/前端/许可及usage编译标记核验。完整命令/失败修正/结果见新目录commands.json、result.json与两套package.json。
+- 独立构建目标target/pet-visual-consistency-native；不覆盖运行包target/subscription-usage-native，不启动/安装/切换，不访问真实用户数据/项目/账号或操作USB/音频/显示。后续备份与切换由监督者执行，无git commit。
+
+以下为历史记录，旧计数/运行状态不代表本轮现场检查。
+
+## 2026-12-03：订阅用量与宠物待机间隔已验收并切换（0.16.0）
+
+- 新增手动组件 `usage.subscription`：Codex官方app-server只读额度，可选OpenUsage v2缓存；套餐、剩余／已用、动态窗口、重置／更新时间和stale，适配四档。没有Claude/Kimi原生适配，不读取或保存Cookie、Token、账号ID；未安装／未配置不伪造百分比。
+- 宠物 `idle_interval` 默认 **5秒**、0–60秒可调；完整段后停最后一帧再随机切换，0秒恢复旧行为。工作／思考等Agent状态无间隔；旧stock精确内存升级，自定义Lua及项目字节保留。
+- 监督者独立复跑：宠物 **26 passed／1既有ignored**，usage后端7＋SceneVm3，前端24，cargo check、git diff --check及两套包内容／deep/strict验签全部通过。真实Codex经产品链路在隔离临时项目中返回Plus、5小时／7天窗口并成功渲染新帧；API无账号标识，未请求USB／音频。证据 `artifacts/subscription-usage/live-smoke/`、`supervisor/`。
+- 当前运行 `target/subscription-usage-native/release/bundle/macos/Trofeo Studio.app`，PID **59114**，webserver，127.0.0.1:53287；0.16.0 arm64，83,566,995字节，ad-hoc／未公证。切换前备份 `target/subscription-usage-backup-20261203-114233`。
+- 切换前后project/draft/applied.zip与display/runtime/ui.json逐字节一致，草稿SHA `dc4c64202a5a8afe15dedc9f3a56c2b87a6426eafa43ea7f641eff10af7b01b3`不变；现有10个组件不变，未自动添加用量组件或启动额度采集。USB“输出中”、音频启用、帧27→62、诊断为空；宠物23段与默认5秒属性已上屏生效。最终快照已目视复核。
+- 屏幕未黑屏、亮度100，00:00–08:00定时黑屏当前未激活，未改显示设置。无Git commit。切换收据 `artifacts/subscription-usage/live/switch-result.json`，完整实现与测试历史见下节和V0_16_REPORT。
+
+### Codex实现记录（历史）
+
+- 宠物时间轴支持冻结恢复与晚tick跳过整周期，最新shipped Lua精确旧副本为 `studio-templates/zen/legacy/pet-motion-pack-v015.lua`。实现轮隔离Chrome宠物25＋usage22通过，全程临时数据、--no-usb。
+- 订阅用量首轮Rust库138／7 ignored、相关集成35／3 ignored、原生1、API58、模式14、Chrome22通过；128幅四档／亮暗／状态／四向图像已检查。数据合同 `docs/subscription-usage-v1.md`，机器收据 `artifacts/subscription-usage/result.json` 与commands.json。
+
+## 2026-12-03：订阅用量组件首轮完成（历史收据，0.16.0，未启动/切换）
+
+- 新增可选 `usage.subscription` Lua 与 `usage.providers` 脱敏数据。仅当前已应用播放场景的启用/可见/有效绑定组件采集；打开旧项目不改字节/实例，不自动保存或应用。显式布局添加时物化可编辑Lua，保留同名定制文件，支持四档/亮暗/旋转/多场景/快照。
+- Codex仅官方app-server额度读取；OpenUsage仅v2缓存，不刷新/登录/读凭证/启动App。本机OpenUsage未安装，实际配置提示已测；没有Claude/Kimi原生适配或真实账号查询。账号ID、OpenUsage账号键/显示标签在解析边界丢弃；动态窗口、单flight、取消代次、超时/输出限额及stale保留已测试。
+- Rust库138/7 ignored、相关集成35/3 ignored、原生1、前端24与生产构建、API58、模式14、隔离Chrome22通过；128幅四档/亮暗/状态/四向SceneVm像素与节点断言，代表图已目视复核。所有运行验收临时cwd/数据/Agent home/profile、禁USB，usage Chrome音频关闭；零浏览器异常/console.error。
+- 新包 `target/subscription-usage-native/release/bundle/macos/Trofeo Studio.app`，0.16.0 arm64，83,550,563字节（79.68MiB），deep/strict ad-hoc验签通过，未公证。最终Lua/前端/usage编译标记和依赖文件、两二进制内宠物23动作/885帧/887文件、许可全部核验。CLI `target/release/trofeo-studio`，0.16.0。
+- **本轮只构建验收，不启动/安装/切换App**；用户指定运行包`target/pet-motion-pack-migration-native`、PID7280未访问/覆盖，真实项目/草稿与USB/音频/显示/黑屏未操作。历史自动切换授权不适用于本轮实现者，交监督者验收与后续切换。未git commit。
+- 数据合同`docs/subscription-usage-v1.md`；报告`V0_16_REPORT.md`；机器收据`artifacts/subscription-usage/result.json`，含全部命令/退出码/日志/截图/包路径，未完成项为空。真实账号与物理LCD验收留给监督者，未虚构本机账号额度。
+
+## 2026-12-03：早期原版宠物迁移修复已验收并切换（0.15.0）
+
+- 根因是实际项目仍含更早期 stock Lua，`component_source` 白名单漏认其头部和空默认值，导致23段清单存在却仍走旧七段逻辑。修复仅增加由LEGACY精确派生的全文候选，在内存升级；自定义Lua、项目脚本及Bundle字节不改写。
+- 监督者独立复跑：相关Rust **19 passed／1既有ignored**，`cargo check --offline --features studio --bin trofeo-studio`、`git diff --check`通过；新包deep/strict验签、887文件／885帧／23动作、23源WebM SHA、许可、Lua与前端逐字节核验通过。独立收据 `artifacts/pet-motion-pack/migration-supervisor-package/package.json`。
+- 已切换至 `target/pet-motion-pack-migration-native/release/bundle/macos/Trofeo Studio.app`，当前PID **7280**，webserver，127.0.0.1:51518。切换前完整备份在 `target/pet-motion-pack-migration-backup-20261203-103738`。
+- 切换前后 project.zip／draft.zip／applied.zip／display.json／runtime.json／ui.json 六文件逐字节一致；草稿SHA仍为 `dc4c64202a5a8afe15dedc9f3a56c2b87a6426eafa43ea7f641eff10af7b01b3`，revision／saved／applied=1／0／1，未自动放弃或应用草稿。
+- 实机USB“输出中”、音频启用、帧序号24→60推进、诊断为空；`builtin:dsh` 23段与七类分组完整。最终LCD快照已目视复核，旧stock项目已实际使用新版较大主体。屏幕未黑屏、亮度100，00:00–08:00定时黑屏当前未激活，未改显示设置。未提交Git。
+
+### Codex实现验收记录（历史）
+
+- 新增自构造、无需artifacts/live的回归：三种原版×两种默认，实际SceneVm在 `builtin:dsh` 下使用新idle/working groups与每动作crop；追加注释或修改FPS默认的定制源码拒绝升级。修复前exit101，修复后19项通过。
+- 新包0.15.0 arm64，83,297,027字节（79.4382MiB），ad-hoc、未公证。Codex实现轮未启动或切换App、未操作真实用户数据与硬件；完整命令和日志见CODEX_PROGRESS末节、`artifacts/pet-motion-pack/result.json`。
+
+## 2026-12-03：DSH-PET多动作与逐动作裁剪（0.15.0，已完成，未切换）
+
+- 在既有默认DSH/任意Agent聚合/随机待机/第三方独占上扩展。精选本地上游bea9f734ae540a5815db0dacee38093fd79c9a02的115段中23段，885帧/30,065,211字节（28.67MiB）；idle五段，其余六态各三段。原349帧逐字节未变；23段原始SHA-256、中文名、作者/来源/CC BY-NC-SA 4.0、NOTICE和转换说明保留，WebM不打包。离线复现scripts/build_pet_motion_pack.py。
+- v1可选groups、clips.<id>.crop、source_commit；旧清单按动作计算一次，旧随包脚本仅在内存升级（legacy/pet-standalone-v015.lua），定制Lua与项目字节保持。完整片段随机非重复、同组别名不重启、终态一次后休闲、Agent抢占、独占无值普通idle、关闭响应、黑屏冻结/恢复跳帧、8帧/64MiB缓存均保留。用户dsh优先、builtin:dsh固定及40MiB项目配额语义不变。
+- 每动作alpha>4全帧并集+3px，固定中轴160/落脚174（必要扩展）；宽动作底部对齐消除contain居中抬升，所有23动作×6尺寸落脚误差<3px。透明通道和完整画面保留。实际4×4待机同帧面积较上一版+33.45%，mini/nano约+34%；原工作段为保留高处特效约-2.3%，写代码/记录更紧凑。不能把所有动作都按待机尺寸放大，宽/高特效须保留完整安全范围。
+- 最终专项Rust18/1既有ignored（动作5、默认3、独立3、独占3、v015 4）；Studio库109/6 ignored、场景6/1 ignored、外部4/1 ignored，相关唯一用例137 + 原生1。前端24/类型检查/构建、API58、模式14；Chrome最终导入20/默认19/独立20/独占24，外部54，共137，零页面异常；采集console.error的套件零错误。所有测试临时数据/Agent home/profile、--no-usb，进程与目录均清理。
+- 沙箱内Chrome首次无调试端口/无stderr，退出清理后，已授权沙箱外的独立headless Chrome通过；没有访问主浏览器profile。用户测试Chrome启动崩溃明确不纳入本轮。外部jsonschema工具未安装，JSON字段兼容与Rust serde/语义边界已测，未加依赖。
+- 最终独立包：target/pet-motion-pack-native/release/bundle/macos/Trofeo Studio.app，0.15.0 arm64，83,296,995字节（79.4382MiB），deep/strict ad-hoc验签通过。887素材文件/885帧、23源SHA、无WebM、App许可与当前Lua/全部前端在CLI/原生内逐字节核验通过；未公证。收据artifacts/pet-motion-pack/result.json和package.json，完整命令/日志见CODEX_PROGRESS末节。
+- 监督者目视入口：artifacts/pet-motion-pack/contact-all-actions-4x4.png、comparison-previous-vs-current.png、contact-four-sizes-native-pixels.png；pixels/有212张PNG，覆盖全部动作×六尺寸、七态四向、四档默认状态字与前图；pixels.json有逐态指标。实现未完成项为空，实机大小/动作切换与验收后的自动切换交监督者。
+- 本轮未启动/安装/切换新App；不操作真实PID85260、live App、真实用户数据/凭证/服务、USB/音频/显示/黑屏，不做Git提交，无额度/限流中断。历史保留如下。
+
+## 2026-12-03：独立宠物收尾与第三方独占控制（0.15.0 未发布）
+
+- 独立宠物原失败原因是Renderer强制不透明场景背景，透明像素统计把整画布当主体；已保留背景alpha，原断言/逻辑网格分支未改。320×308及311×295的4×4主体面积提升3.263/3.114倍，四档/四向/349帧安全范围/缓存通过。
+- 队列1验收：独立专项3、单独裁剪1、相关宠物7/Agent16、前端24与构建、隔离API/Chrome20、release CLI build/check通过。Chrome夹具使用真实StopFailure终态与query刷新参数。独立包0.15.0 arm64/61.97MiB，deep/strict验签和351文件内容检查通过；只构建，未启动/安装/切换。
+- 第三方独占实现位于external.rs/lua.rs/pet.lua：管理认证GET/PUT `/api/v1/external/pet-control`，选择已有启用应用的string状态与可选boolean关注字段；复用凭证/权限/TTL/原子快照。pet.dsh和agent.card跳过原绑定，Agent运行/关注等不能覆盖；无值/过期/撤销时普通idle，保持独占。原场景提供方/自定义绑定/响应开关原样保留，退出恢复。
+- UI入口“第三方数据”，显示来源/TTL状态；提供方、响应开关、默认/自定义绑定禁用。配置独立于项目保存/应用，第三方凭证不能管理模式、场景、布局、绑定或组件。合同见STUDIO_README和docs/external-api-v1.md；新专项 `tests/studio_pet_control.rs` / `scripts/test_studio_pet_control.mjs`。
+- 队列2专项Rust3、独立宠物3、外部Rust4、Lua5通过（原显式基准ignored）；最终前端24/构建、CLI build/check、隔离API/Chrome24通过，零浏览器异常/console.error/渲染诊断，原配置与三个项目快照保持。最终独立包同路径，包含两个队列最终源码，65,091,452字节（62.08MiB），0.15.0 arm64、deep/strict验签/351素材/最终脚本与前端内容核对通过。收据 `artifacts/standalone-pet/result.json` / `artifacts/pet-control/result.json`，完整命令在CODEX_PROGRESS。本轮测试进程与临时目录已清理，禁USB；不访问真实用户目录、凭证、服务或PID20445实例，不做Git提交、不启动/安装/切换App。
+
+## 2026-12-03：内置默认 DSH-PET 已完成并切换（0.15.0）
+
+- 正式源码 `studio-assets/pets/dsh/` 纳入七段349帧透明PNG、manifest/NOTICE，11,918,107字节；CLI与原生App二进制均内嵌全部351文件。与指定artifacts来源逐字节一致，七段WebM来源SHA-256匹配，原始WebM不打包。CC BY-NC-SA 4.0作者/来源/许可链接、非商业/相同方式共享及转换说明保留；App另附licenses/DSH-PET-NOTICE.txt。
+- 透明宠物新实例默认 `dsh`，新/旧项目无需导入即用；旧脚本的空默认只在内存描述符更新，不改原Lua或已有显式选择。没有自动向场景添加组件、保存/应用或批量改写草稿。
+- `dsh` 优先项目显式导入的同名素材，缺省回内置；`builtin:dsh` 固定内置，可从属性下拉框恢复且保留用户素材。内置运行路径 `pets/@builtin/dsh/` 只读内嵌字节；同路径用户资源保留但不能遮蔽内置。内置不进入Bundle/ZIP/快照，不占项目40MiB/1024条目/4套导入额度，缓存仍8帧/64MiB。
+- 完整Rust234 passed/27 ignored；最终默认素材专项3 passed（含349帧RGBA/alpha、默认实际渲染、用户着色像素优先、保留路径碰撞及快照往返）。前端23/类型检查/构建、默认API/Chrome18、既有导入Chrome20、原API58、模式14、原生1全部通过。默认/同名用户/固定内置均保存/应用/重启通过，零浏览器异常与console.error；截图已目视检查。
+- 独立App：`target/default-dsh-pet-native/release/bundle/macos/Trofeo Studio.app`，0.15.0 arm64，64,893,516字节（61.89MiB），严格deep/strict ad-hoc验签通过，未公证。监督者已独立复跑cargo check、专项3项、签名与351文件包内核验，并目视复核默认/旧项目/固定内置截图。复验：`python3 scripts/verify_default_pet_package.py`。完整记录 `artifacts/default-dsh-pet/result.json`、package.json与日志/PNG。
+- Codex实现轮未操作真实PID86611、用户数据、USB/音频/显示或live App；测试全在临时数据/Agent home和隔离Chrome，禁USB，无额度/限流中断、无Git提交。
+- 监督者随后按用户持续授权自动切换：当前PID 3030，Web Server端口51790。切换前备份在`artifacts/default-dsh-pet/live-switch-backup/`；draft/project/applied与display/runtime/ui切换前后逐字节一致。真实项目dsh与固定builtin:dsh均含七段动作，USB输出中、音频启用、诊断为空；屏幕未黑屏、亮度100%、定时黑屏禁用。未自动放弃/应用草稿，未提交Git。以下为历史记录。
+
+## 2026-12-02：放弃草稿恢复已应用已完成（独立包，未切换）
+
+- 新管理 API `POST /api/v1/discard-draft` 严格要求 revision，先校验全部已应用场景再提交，冲突 409；无已应用/校验失败 422，均不改草稿或快照。完整恢复场景/脚本/资源/绑定并保存，applied.zip 字节和 live VM/播放/运行设置保持。
+- Studio 顶部中文按钮与二次确认，支持丢弃尚未验证的本地代码；成功清理撤销/网格/规则编辑并原地更新，冲突和失败保留代码并提示。
+- Rust 231 passed / 27 ignored（专项 3），API/Chrome 30、旧 API 58、模式 14、前端 23、原生 1，check/前端构建/release CLI 全通过。零未捕获浏览器异常与 console.error，全部隔离禁 USB；详情 `artifacts/discard-draft/result.json`、STUDIO_README.md。
+- 新 App：`target/discard-draft-native/release/bundle/macos/Trofeo Studio.app`，0.15.0 arm64，严格 ad-hoc 验签通过，未公证/启动/安装/替换。未读取真实数据目录或访问真实 App/API，真实草稿未触碰；未提交 Git。原 0.15.0 交付与天气修复记录保留如下。
+
+## 2026-12-02：v0.15 透明宠物动画已完成
+
+- 版本0.15.0；PC2005-cloud/dsh-pet正式来源为640×360 VP9-alpha WebM（替代历史atlas假设）。本地目录UI/CLI仅转换待机与六段工作动画；ffprobe/ffmpeg校验并离线输出320×180 RGBA PNG、类型化清单、原始SHA-256及NOTICE。
+- 可选pet.dsh Lua组件复用image.asset/contain/图片缓存，四档、亮暗/主题、旋转、透明度和多场景；手动添加，旧场景不自动插入。复用agents.<provider>.state/needs_attention，完成与错误一次后idle；工作6fps上限12、idle2fps、单调时钟跳帧与黑屏冻结，沿用LCD调度。
+- 素材来源/作者/CC BY-NC-SA 4.0（署名、非商业、相同方式共享）随项目保存/导出；原作者仓库 https://github.com/PC2005-cloud/dsh-pet 。代码MIT单列，App不包含动画。七段原始WebM及349 PNG仅保留artifacts/v0.15或隔离临时区。
+- Rust228 passed/27 ignored；实际素材release专项另1通过，前端23/构建、原API58、模式14、HTTP/Chrome20、原生1、all-targets检查全部通过。144张四档状态快照代表图已检查；60帧开启平均5.91ms/p95 6.13ms（关闭3.64ms），宠物缓存1.76MiB，实际LCD11.89/2.00fps。RSS与测量边界见报告。
+- 独立App：target/v015-native/release/bundle/macos/Trofeo Studio.app（50.46MiB），0.15.0、严格ad-hoc验签，未公证/安装/启动。报告V0_15_REPORT.md；导入与状态合同docs/pet-animation-v1.md、Schema同目录。
+- 本轮未读取/修改真实Trofeo用户目录、未干扰当前App/USB/显示/黑屏，未启动DSH或接私有运行时，未访问真实凭证，未提交Git。已有外部API文档/测试改动原样保留。所有临时服务与隔离Chrome已清理，必做项完成。以下为历史记录。
+
 ## 2026-12-02：v0.14 第三方数据推送与通用展示已完成
 
 - 版本0.14.0；先核对v0.13多场景/草稿播放/绑定/Lua沙箱/管理认证/CLI边界。新增独立external运行时快照、四类型、TTL三态、每应用256位随机凭证及SHA-256摘要；不改项目revision/save/apply、场景、显示或USB。

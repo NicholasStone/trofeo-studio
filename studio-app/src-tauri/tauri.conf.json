@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Trofeo Studio",
-  "version": "0.14.0",
+  "version": "0.18.2",
   "identifier": "com.nichospace.trofeo-studio",
   "build": {
     "beforeBuildCommand": "npm --prefix ../studio-web run build",
@@ -25,6 +25,9 @@
       "icons/icon.png"
     ],
     "resources": {
+      "../../LICENSE": "licenses/Trofeo-GPL-3.0.txt",
+      "../../NOTICE.md": "licenses/Trofeo-NOTICE.md",
+      "../../studio-templates/zen/legacy/": "legacy/",
       "../../studio-assets/licenses/apple-sensors-BSD.txt": "licenses/apple-sensors-BSD.txt",
       "../../studio-assets/fonts/OFL.txt": "licenses/NotoSansSC-OFL.txt",
       "../../vendor/mediaremote-adapter/LICENSE": "licenses/MediaRemoteAdapter-BSD-3-Clause.txt",
@@ -37,7 +40,8 @@
       "../../studio-assets/licenses/zstd-BSD-2-Clause.txt": "licenses/zstd-BSD-2-Clause.txt",
       "../../studio-assets/licenses/zstd-rs-MIT.txt": "licenses/zstd-rs-MIT.txt",
       "../../studio-assets/licenses/wgpu-MIT.txt": "licenses/wgpu-MIT.txt",
-      "../../studio-assets/licenses/pollster-MIT.txt": "licenses/pollster-MIT.txt"
+      "../../studio-assets/licenses/pollster-MIT.txt": "licenses/pollster-MIT.txt",
+      "../../studio-assets/licenses/DSH-PET-NOTICE.txt": "licenses/DSH-PET-NOTICE.txt"
     },
     "macOS": {
       "minimumSystemVersion": "14.2",

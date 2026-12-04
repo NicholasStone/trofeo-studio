@@ -93,6 +93,7 @@ impl Bundle {
             ("external_progress.lua",include_str!("../../studio-templates/zen/components/external_progress.lua")),
             ("external_badge.lua",include_str!("../../studio-templates/zen/components/external_badge.lua")),
         ] {scripts.insert(file.into(),source.into());}
+        scripts.insert("pet.lua".into(), include_str!("../../studio-templates/zen/components/pet.lua").into());
         Self {
             scenes: None,
             source: include_str!("../../studio-templates/zen/project.toml").into(),
@@ -113,9 +114,17 @@ impl Bundle {
         }
         Ok(changed)
     }
+    pub fn add_pet_component(&mut self) -> Result<bool> {
+        if super::lua::descriptors(self)?.contains_key("pet.dsh") || self.scripts.len() >= 64 { return Ok(false); }
+        let mut file = "pet.lua".to_string();
+        let mut suffix = 1;
+        while self.scripts.contains_key(&file) { file = format!("trofeo-{suffix}-pet.lua"); suffix += 1; }
+        self.scripts.insert(file, include_str!("../../studio-templates/zen/components/pet.lua").into());
+        Ok(true)
+    }
     pub fn validate_size(&self) -> Result<()> {
         ensure!(
-            self.source.len() <= 256 * 1024 && self.scripts.len() <= 64 && self.assets.len() <= 128,
+            self.source.len() <= 256 * 1024 && self.scripts.len() <= 64 && self.assets.len() <= 1024,
             "Project limits exceeded"
         );
         let mut total = self.source.len();
@@ -296,7 +305,7 @@ impl Bundle {
     pub fn import(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() <= MAX_PROJECT_BYTES, "Archive too large");
         let mut z = zip::ZipArchive::new(Cursor::new(bytes))?;
-        ensure!(z.len() <= 194, "Too many files");
+        ensure!(z.len() <= 1090, "Too many files");
         let mut b = Self {
             scenes: None,
             source: String::new(),

@@ -5,7 +5,7 @@ import CanvasEditor from "./CanvasEditor.vue";
 import { version as appVersion } from "../package.json";
 import CodeEditor from "./CodeEditor.vue";
 import {
-  variants,
+  variants, componentVariants, componentPreset, componentEditError,
   presets,
   gridStep,
   rotateScene,
@@ -19,14 +19,18 @@ import {
   inferVariant,
   type Variant,
 } from "./grid";
-import { DEFAULT_BINDING, defaultBindings, bindingSource } from "./bindings";
+import { DEFAULT_BINDING, defaultBindings, petBindings, bindingSource } from "./bindings";
 import { minuteToTime, timeToMinute, panelError, displayMode } from "./display";
 import zenThemePresets from '../../studio-templates/zen/theme-presets.json';
 import { palettes, defaultUi, resolvePalette, themeTokens, type UiSettings } from "./theme";
 const devMode = import.meta.env.DEV;
+const petImporting = ref(false), petId = ref("dsh");
+const petFiles = ["待机呼吸休闲", "工作状态-思考冒泡", "工作状态-忙碌点按", "工作状态-清点归档", "工作状态-原地踱步张望", "工作状态-雀跃庆祝", "工作状态-垂头叹气冒汗"].map(name => name + ".webm");
+const assetImages = computed(() => (state.value?.assets || []).filter((name: string) => !name.startsWith("pets/") && /\.(png|jpe?g)$/i.test(name)));
 const runtimeBusy = ref(false), runtimeStopped = ref(false);
+const discarding = ref(false);
 async function setRuntime(mode: string) {
-  if (runtimeBusy.value) return;
+  if (runtimeBusy.value || discarding.value) return;
   runtimeBusy.value = true;
   await queue;
   // Keep code edits in the recovery draft before destroying their editor.
@@ -108,8 +112,10 @@ const selected = ref<string | null>(null),
 const selection = ref<string[]>([]);
 const sourceCatalog = ref<any[]>([]);
 const externalOpen=ref(false);
+const controlBindingsLocked=computed(()=>state.value?.pet_control?.enabled===true&&['pet.dsh','agent.card'].includes(current.value?.component));
 async function refreshSources(){sourceCatalog.value=await api('sources');}
 async function bindExternal(key:string){
+ if(controlBindingsLocked.value){toast('第三方独占控制期间，组件原绑定暂停');return;}
  await refreshSources();
  const source=sourceCatalog.value.find(s=>s.key===key);
  const input=Object.entries(meta.value?.inputs||{}).find(([,v]:any)=>v.type===source?.type&&(!v.unit||v.unit===source.unit));
@@ -268,9 +274,11 @@ const clone = (x: any) => JSON.parse(JSON.stringify(x));
 const current = computed(() =>
   scene.value?.components.find((c: any) => c.id === selected.value),
 );
-const meta = computed(
-  () => state.value?.components?.[current.value?.component],
-);
+const meta = computed(() => {
+  const descriptor = state.value?.components?.[current.value?.component];
+  if (current.value?.component !== "pet.dsh" || !descriptor) return descriptor;
+  return petBindings(descriptor, current.value.props);
+});
 type MediaPlayer = {id: string; name: string; built_in: boolean; seen: boolean; allowed: boolean};
 const playerBusy = ref(false), playerToAdd = ref("");
 const mediaPlayers = computed<MediaPlayer[]>(() => state.value?.media_players?.sources ?? []);
@@ -349,6 +357,7 @@ const selectedAgent = computed(() => {
       || ((ranks[agent.state] ?? 0) === (ranks[best.state] ?? 0) && agent.updated_at > best.updated_at) ? agent : best, undefined);
 });
 function selectAgent(provider: string) {
+  if(controlBindingsLocked.value)return;
   change(() => {
     current.value.props.provider = provider;
     current.value.bindings = defaultBindings(meta.value);
@@ -475,6 +484,7 @@ function submitLayout(snapshot: any) {
         });
         revision.value = r.revision;
         source.value = r.source;
+        if (r.library_script) scripts.value[r.library_script.file] = r.library_script.source;
       }
     })
     .catch((e) => {
@@ -492,8 +502,11 @@ function change(fn: () => void, record = true) {
     toast("请先返回草稿并验证源码");
     return;
   }
+  const before=clone(scene.value);
   fn();
   for (const c of scene.value.components) normalize(c, scene.value);
+  const sizeError=componentEditError(before,scene.value,state.value.components);
+  if(sizeError) {scene.value=before;toast(sizeError);return;}
   if (record) remember();
   submitLayout(clone(scene.value));
 }
@@ -570,9 +583,17 @@ function field(key: string, value: any) {
     });
 }
 function prop(key: string, value: any) {
-  if (current.value) change(() => (current.value.props[key] = value));
+  if(controlBindingsLocked.value&&['provider','react_to_agents'].includes(key))return;
+  if (current.value) change(() => {
+    current.value!.props[key] = value;
+    // These three providers have no OpenUsage/native adapter. A source change
+    // must select a valid provider rather than leave a hidden invalid choice.
+    if (current.value!.component === 'usage.subscription' && key === 'source' && value !== 'CodexBar' &&
+      ['kimi','opencodego','deepseek'].includes(current.value!.props.provider)) current.value!.props.provider = 'codex';
+  });
 }
 function binding(key: string, value: string) {
+  if(controlBindingsLocked.value)return;
   if (current.value)
     change(() => {
       if (value) current.value.bindings[key] = value;
@@ -580,12 +601,14 @@ function binding(key: string, value: string) {
     });
 }
 function restoreBindings() {
+  if(controlBindingsLocked.value)return;
   if (current.value)
     change(() =>
       Object.assign(current.value.bindings, defaultBindings(meta.value)),
     );
 }
 function bindingValue(key: string, input: any) {
+  if(controlBindingsLocked.value)return `第三方独占 · ${state.value.pet_control.source||'等待数据'} · ${state.value.pet_control.state}（原绑定暂停）`;
   const path = bindingSource(current.value?.bindings[key], input);
   if(path.startsWith("external.")) {
     const status=state.value?.data[path+".status"]||"unavailable";
@@ -605,13 +628,11 @@ function add(m: any) {
   change(() => {
     scene.value.components.push(
       place(
-        {
+        componentPreset(m,addVariant.value,{
           id,
           component: m.id,
           x: 40,
           y: 40,
-          ...(m.sizes?.[addVariant.value] || presets[addVariant.value]),
-          variant: addVariant.value,
           opacity: 1,
           visible: true,
           locked: false,
@@ -619,7 +640,7 @@ function add(m: any) {
             Object.entries(m.properties).map(([k, p]: any) => [k, p.default]),
           ),
           bindings: defaultBindings(m),
-        },
+        },scene.value),
         scene.value,
       ),
     );
@@ -661,9 +682,7 @@ function reorder(id: string, dir: number) {
 function setVariant(v: Variant) {
   if (!current.value || current.value.locked) return;
   change(() =>
-    Object.assign(current.value, meta.value?.sizes?.[v] || presets[v], {
-      variant: v,
-    }),
+    Object.assign(current.value, componentPreset(meta.value,v,current.value,scene.value)),
   );
 }
 function previewLogical(columns:number,rows:number){
@@ -677,6 +696,12 @@ function acceptLogical(){
  gridConversion.value=null;
  gridSettingsOpen.value=false;
  toast("换算已确认；进阶模式转逻辑模式前已自动备份，保存项目请点击保存");
+}
+function geometryMinimum(key:string) {
+ const minimum=meta.value?.minimum_size?.[key] || 8;
+ if(scene.value.canvas.grid.mode!=='logical')return minimum;
+ const m=gridMetrics(scene.value);
+ return Math.max(1,Math.ceil((minimum+m.gap)/(key==='width'?m.stepX:m.stepY)));
 }
 function geometryValue(key:string){
  if(scene.value.canvas.grid.mode!=="logical")return current.value[key];
@@ -828,6 +853,7 @@ async function flushCode() {
   }
 }
 async function save() {
+  if (discarding.value) return;
   try {
     await flushCode();
     await api("save", "POST");
@@ -836,6 +862,33 @@ async function save() {
   } catch (e) {
     fail(e);
   }
+}
+async function discardDraft() {
+  if (discarding.value || busy.value || runtimeBusy.value || sceneBusy.value || petImporting.value) return;
+  const expectedRevision = revision.value;
+  if (!window.confirm("放弃现在草稿，恢复成已应用？\n\n所有场景、脚本、资源、绑定及编辑器内尚未验证的改动都将被丢弃，已保存项目也会被替换。此操作无法撤销。屏幕继续播放当前版本。")) return;
+  discarding.value = true;
+  busy.value++;
+  error.value = "";
+  await queue.then(() => api("discard-draft", "POST", { revision: expectedRevision }))
+    .then((s) => {
+      hydrate(s);
+      selected.value = null;
+      selection.value = [];
+      gridConversion.value = null;
+      gridSettingsOpen.value = false;
+      rulesOpen.value = false;
+      rulesDraft.value = [];
+      if (!(scriptFile.value in scripts.value)) scriptFile.value = Object.keys(scripts.value)[0] || "";
+      toast("已放弃草稿并恢复成已应用，项目已保存；屏幕继续播放");
+    }).catch((e) => {
+      error.value = e.message.includes("REVISION_CONFLICT")
+        ? "恢复冲突：草稿已被其他操作修改，本次未放弃。请核对最新草稿后重试。"
+        : "恢复失败：" + e.message;
+    }).finally(() => {
+      busy.value--;
+      discarding.value = false;
+    });
 }
 async function apply() {
   try {
@@ -899,6 +952,21 @@ async function importProject(e: Event) {
     fail(e);
   }
   input.value = "";
+}
+async function importPet(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const files = Array.from(input.files || []).filter(file => petFiles.includes(file.name));
+  input.value = "";
+  if (files.length !== 7 || new Set(files.map(file => file.name)).size !== 7) { error.value = "请选择包含指定七段 WebM 的目录，每段仅一份"; return; }
+  if (files.some(file => file.size > 16 * 1024 * 1024)) { error.value = "每段 WebM 限 16 MiB"; return; }
+  petImporting.value = true;
+  const form = new FormData();
+  for (const file of files) form.append("animation", file, file.name);
+  // The existing UI error handler owns asynchronous failures and resets the busy state.
+  await queue;
+  await api("pets?revision=" + revision.value + "&id=" + encodeURIComponent(petId.value), "POST", form, true)
+    .then(async () => { hydrate(await api("project")); toast("宠物已导入；在组件库手动添加透明宠物"); })
+    .catch(fail).finally(() => { petImporting.value = false; });
 }
 async function uploadAsset(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -996,6 +1064,7 @@ function toggleLive() {
   connectFrames();
 }
 function keydown(e: KeyboardEvent) {
+  if (discarding.value) return;
   if (e.key === "Escape" && hookOpen.value) { hookOpen.value = false; return; }
   if (e.key === "Escape" && panelOpen.value) {
     panelOpen.value = false;
@@ -1096,7 +1165,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="studio-shell">
+  <div class="studio-shell" :inert="discarding">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">t<span>•</span></span>
@@ -1120,7 +1189,11 @@ onBeforeUnmount(() => {
           ><i :class="{ online: connected }"></i
           >{{ connected ? "本地运行时" : "连接中" }}</span
         ><button @click="save" :disabled="busy > 0 || runtimeStopped">保存 <kbd>⌘S</kbd></button
-        ><button class="primary" @click="apply" :disabled="!canApply || runtimeStopped">
+        ><button @click="discardDraft"
+          :disabled="!state || state.applied_revision === null || busy > 0 || runtimeStopped || runtimeBusy || sceneBusy || petImporting"
+          :title="state?.applied_revision === null ? '尚无已应用版本，无法恢复草稿' : '用已应用项目替换全部草稿，并保存'">
+          {{ discarding ? '正在恢复草稿…' : '放弃现在草稿，恢复成已应用' }}
+        </button><button class="primary" @click="apply" :disabled="!canApply || runtimeStopped">
           ↗ 应用到屏幕
         </button>
       </div>
@@ -1238,7 +1311,7 @@ onBeforeUnmount(() => {
                           ? "▥"
                           : "◉"
             }}</span><span
-              >{{ m.name }}<small>{{ m.id }}</small></span
+              >{{ m.name }}<small>{{ m.id }}</small><small v-if="m.minimum_size">最小 mini · 160×80</small></span
             ><span class="tile-plus">+</span>
           </button>
           <button class="new-component" @click="addLua">
@@ -1246,6 +1319,7 @@ onBeforeUnmount(() => {
           </button>
           <button class="new-component" @click="openHookSetup">Agent 接入</button>
           <button class="new-component" @click="externalOpen=true">第三方数据</button>
+          <p v-if="state?.pet_control?.enabled" class="small muted" aria-label="第三方独占状态">第三方独占 · {{state.pet_control.state}} · {{state.pet_control.source}}</p>
           <div class="sidebar-bottom">
             <div class="section-label">项目</div>
             <button @click="newProject(false)">↻ 打开 Zen 模板</button
@@ -1285,7 +1359,17 @@ onBeforeUnmount(() => {
               accept="image/png,image/jpeg"
               @change="uploadAsset"
           /></label>
-          <div v-for="name in state.assets" class="asset-tile">
+          <section aria-label="DSH 宠物导入" class="pet-import">
+            <div class="section-label">透明宠物 · 内置 DSH / 可选导入</div>
+            <p class="small">内置 DSH 已可直接使用：在组件库手动添加「透明宠物」。可选导入本地七段 WebM（需 ffprobe / ffmpeg），同名 dsh 优先使用项目素材。</p>
+            <label>素材 ID <input v-model="petId" maxlength="48" :disabled="petImporting" /></label>
+            <p class="small">素材：CC BY-NC-SA 4.0，署名、仅非商业、相同方式共享。原型：上善无形；DeepSeek 版设计：ZipZipPipe；动画：PC2005-cloud/dsh-pet 贡献者。代码 MIT 不适用于形象/动画。公开衍生须附原仓库地址。</p>
+            <a href="https://github.com/PC2005-cloud/dsh-pet" target="_blank" rel="noreferrer">原作者仓库与素材许可</a>
+            <label class="new-component file-button">{{ petImporting ? '正在离线转换…' : '＋ 选择本地 WebM 目录' }}<input type="file" webkitdirectory multiple :disabled="petImporting" @change="importPet" /></label>
+            <p class="small">恢复内置版：在组件属性的「宠物素材」选择「内置 DSH（固定）」，保留已导入素材。保存/应用沿用原流程。</p>
+            <div v-for="(pet, id) in state.pets" class="small pet-license"><strong>{{ id }} · {{ pet.origin === 'builtin' ? '内置' : '项目导入' }}</strong> · {{ pet.license }}<br />{{ pet.authors }}<br />{{ pet.changes }}</div>
+          </section>
+          <div v-for="name in assetImages" class="asset-tile">
             <img :src="'/api/v1/assets/' + encodeURIComponent(name)" /><small>{{
               name
             }}</small>
@@ -1749,7 +1833,7 @@ onBeforeUnmount(() => {
             </div>
           </form>
         </div>
-        <ExternalPanel v-if="externalOpen" :request="api" :can-bind="!!current" @close="externalOpen=false" @changed="refreshSources" @bind="bindExternal" />
+        <ExternalPanel v-if="externalOpen" :request="api" :can-bind="!!current&&!controlBindingsLocked" @close="externalOpen=false" @changed="refreshSources(); poll()" @bind="bindExternal" />
         <div v-if="hookOpen" class="panel-overlay" @click.self="hookOpen=false">
           <section class="panel-controls hook-setup" aria-label="Agent 接入">
             <div class="panel-heading"><h2>Agent 接入</h2><button type="button" aria-label="关闭 Agent 接入" @click="hookOpen=false">×</button></div>
@@ -1842,17 +1926,27 @@ onBeforeUnmount(() => {
               current.id
             }}</small>
           </div>
+          <p v-if="controlBindingsLocked" class="small muted" aria-label="组件独占控制状态">第三方独占控制 · {{state.pet_control.state}}。Agent 提供方与原绑定已暂停，退出后恢复。</p>
+          <p v-if="current.component === 'pet.dsh' && current.props.fit === 'cover'" class="small muted">填满裁切可能裁掉头发、裙摆、扇子或特效边缘；完整显示保留安全视窗。</p>
+          <section v-if="current.component === 'usage.subscription'" class="agent-setup" aria-label="订阅用量配置引导">
+            <p class="small muted">仅已应用且正在播放的启用组件采集；草稿不会查询账号。刷新失败保留上次成功值并标记 STALE。</p>
+            <p class="small muted" v-if="current.props.source === 'OpenUsage'">需要 OpenUsage 0.8 的 openusage.limits.v2 缓存。请在其设置 → Advanced → Command Line 安装 CLI；此组件不会刷新、登录或启动 OpenUsage。</p>
+            <p class="small muted" v-else-if="current.props.source === 'CodexBar'">请在 CodexBar Settings → Advanced → Install CLI 安装 CLI，并自行配置提供方。CLI 可能刷新数据、复用自身凭证与缓存；Studio 不读取这些文件，不启动 CodexBar App。</p>
+            <p class="small muted" v-else>使用已安装 Codex CLI 的官方 app-server 读取订阅额度；请先单独使用 ChatGPT 登录。仅 API Key 无订阅窗口。不发送模型请求。</p>
+            <p class="small muted">不接收账号、邮箱、凭证、命令或路径；Claude 等通过 OpenUsage 或 CodexBar 展示，未实现其原生适配。</p>
+            <p class="small muted" v-if="current.props.source === 'CodexBar' && current.props.provider === 'deepseek'">DeepSeek 显示人民币余额，不换算为百分比；账号标签与使用明细不进入 Studio。</p>
+          </section>
           <section v-if="current.component === 'agent.card' && meta?.properties.provider" class="agent-setup" aria-label="Agent 选择与接入">
             <label class="property-row"><span>监控 Agent</span>
-              <select aria-label="监控 Agent" :value="agentProvider" @change="selectAgent(($event.target as HTMLSelectElement).value)">
+              <select aria-label="监控 Agent" :value="agentProvider" :disabled="controlBindingsLocked" @change="selectAgent(($event.target as HTMLSelectElement).value)">
                 <option v-for="name in agentOptions" :value="name">{{ name === '按数据绑定' ? '自定义（高级绑定）' : name }}</option>
               </select>
             </label>
-            <p class="small muted" v-if="agentProvider === '自动'">自动显示最需要关注的 Agent。</p>
-            <p class="agent-hook-message" :class="{missing: ['not_installed', 'unreadable'].includes(selectedAgent?.hook_status ?? '')}">
+            <p class="small muted" v-if="!controlBindingsLocked&&agentProvider === '自动'">自动显示最需要关注的 Agent。</p>
+            <p v-if="!controlBindingsLocked" class="agent-hook-message" :class="{missing: ['not_installed', 'unreadable'].includes(selectedAgent?.hook_status ?? '')}">
               {{ agentProvider === '按数据绑定' ? '当前使用自定义绑定，选择 Agent 即可恢复自动接入。' : selectedAgent?.hook_message || '正在读取 Agent 接入状态…' }}
             </p>
-            <button v-if="['not_installed', 'unreadable'].includes(selectedAgent?.hook_status ?? '')" class="edit-script"
+            <button v-if="!controlBindingsLocked&&['not_installed', 'unreadable'].includes(selectedAgent?.hook_status ?? '')" class="edit-script"
               @click="hookProvider = selectedAgent!.provider; openHookSetup()">
               {{ selectedAgent?.hook_status === 'not_installed' ? '安装 Hook' : '检查 Hook 配置' }}
             </button>
@@ -1886,7 +1980,7 @@ onBeforeUnmount(() => {
             <div class="section-label">尺寸档位</div>
             <div class="size-presets">
               <button
-                v-for="v in variants"
+                v-for="v in componentVariants(meta)"
                 :class="{
                   active:
                     (current.variant ||
@@ -1898,6 +1992,7 @@ onBeforeUnmount(() => {
                 {{ v }}
               </button>
             </div>
+            <p v-if="meta?.minimum_size" class="small muted" aria-label="宠物最小尺寸">nano 已于 0.18.0 移除，最小 mini（160×80）。旧 nano 可继续渲染；编辑请先选择 mini 或更大档位。</p>
             <p class="small muted">
               矩形 · {{ gridSpan(current.width, scene) }} ×
               {{ gridSpan(current.height, scene, "y") }} 格
@@ -1916,7 +2011,7 @@ onBeforeUnmount(() => {
                   type="number"
                   :value="geometryValue(k)"
                   :step="scene.canvas.grid.mode==='logical'?1:scene?.canvas.grid?.fit ? 1 : gridStep(scene)"
-                  :min="k === 'width' || k === 'height' ? (scene.canvas.grid.mode==='logical'?1:8) : 0"
+                  :min="k === 'width' || k === 'height' ? geometryMinimum(k) : 0"
                   :disabled="current.locked"
                   @change="
                     geometryField(k, Number(($event.target as HTMLInputElement).value))
@@ -2042,6 +2137,7 @@ onBeforeUnmount(() => {
               ><input
                 v-if="p.type === 'boolean'"
                 type="checkbox"
+                :disabled="controlBindingsLocked&&key==='react_to_agents'"
                 :checked="current.props[key] ?? p.default"
                 @change="
                   prop(String(key), ($event.target as HTMLInputElement).checked)
@@ -2065,12 +2161,20 @@ onBeforeUnmount(() => {
               </div>
               <select
                 v-else-if="p.type === 'enum'"
+                :disabled="controlBindingsLocked&&key==='provider'"
                 :value="current.props[key] ?? p.default"
                 @change="
                   prop(String(key), ($event.target as HTMLSelectElement).value)
                 "
               >
-                <option v-for="o in p.options">{{ o }}</option></select
+                <option v-for="o in p.options?.filter((o: string) => current.component !== 'usage.subscription' || key !== 'provider' || current.props.source === 'CodexBar' || !['kimi','opencodego','deepseek'].includes(o))" :value="o">{{ current.component === 'pet.dsh' && key === 'fit' ? (o === 'cover' ? '填满裁切（cover）' : '完整显示（contain）') : current.component === 'pet.dsh' && key === 'provider' && o === 'any' ? '任意 Agent（活动优先）' : o }}</option></select
+              ><select
+                v-else-if="p.type === 'pet'"
+                :value="current.props[key] ?? p.default"
+                @change="prop(String(key), ($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">未选择素材</option>
+                <option v-for="(pet, id) in state.pets" :value="id">{{ id === 'builtin:dsh' ? '内置 DSH（固定）' : id + (pet.origin === 'builtin' ? '（内置默认）' : '（项目导入优先）') }} · {{ pet.license }}</option></select
               ><select
                 v-else-if="p.type === 'asset'"
                 :value="current.props[key] ?? p.default"
@@ -2096,7 +2200,9 @@ onBeforeUnmount(() => {
                 "
             /></label>
             </template>
+            <p v-if="current.component === 'pet.dsh'&&!controlBindingsLocked" class="small muted" aria-label="独立宠物说明">宠物始终独立播放休闲动作。默认响应任意 Agent，活动优先；关闭「响应 Agent」或将 state 绑定设为「不绑定」即可独立运行。手动绑定优先。自动裁剪使用当前动作的全帧安全范围，完整画面可查看原图。</p>
             <button
+              v-if="meta && scripts[meta.file] !== undefined"
               class="edit-script"
               @click="
                 codeTab = 'lua';
@@ -2113,7 +2219,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div v-else class="inspector-content">
-            <p v-if="current.component === 'agent.card'" class="small muted">上方选择 Agent 后自动接入，无需逐项绑定。</p>
+            <p v-if="current.component === 'agent.card'&&!controlBindingsLocked" class="small muted">上方选择 Agent 后自动接入，无需逐项绑定。</p>
             <button v-if="current.component === 'agent.card'" class="edit-script" :aria-expanded="agentAdvanced" @click="agentAdvanced = !agentAdvanced">
               {{ agentAdvanced ? '收起高级绑定' : '展开高级绑定' }}
             </button>
@@ -2124,7 +2230,7 @@ onBeforeUnmount(() => {
             <button
               class="edit-script"
               @click="restoreBindings"
-              :disabled="!Object.keys(defaultBindings(meta)).length"
+              :disabled="controlBindingsLocked||!Object.keys(defaultBindings(meta)).length"
             >
               使用默认绑定
             </button>
@@ -2133,6 +2239,7 @@ onBeforeUnmount(() => {
                 >{{ key }} <small>{{ input.unit || input.type }}</small></span
               ><select
                 :value="current.bindings[key] || ''"
+                :disabled="controlBindingsLocked"
                 @change="
                   binding(
                     String(key),

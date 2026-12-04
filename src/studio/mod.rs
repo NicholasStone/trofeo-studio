@@ -27,3 +27,7 @@ pub mod sensors;
 pub mod scenes;
 
 pub mod external;
+
+pub mod pet;
+
+pub mod usage;

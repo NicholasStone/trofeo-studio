@@ -266,3 +266,37 @@ export function logicalGrid(scene:any,columns:number,rows:number){
  for(const c of next.components) normalize(c,next);
  return next;
 }
+
+// Component-owned presets are independent of the global variants: pet nano was
+// removed in 0.18, while other widgets and loaded legacy nano geometry remain.
+export function componentVariants(meta: any): Variant[] {
+  return variants.filter(v => (meta?.sizes || presets)[v]);
+}
+export function componentPreset(meta: any, desired: Variant, rect: any, scene: any): any {
+  const available=componentVariants(meta),v=available.includes(desired)?desired:available[0];
+  const next={...rect,...(meta?.sizes?.[v] || presets[v]),variant:v};
+  normalize(next,scene);
+  if(meta?.minimum_size && scene.canvas.grid.enabled) {
+    const m=gridMetrics(scene);
+    // A logical one-row mini can round to 77px, below the 80px physical minimum.
+    // Explicit preset selection grows by whole cells; existing instances never do.
+    for(const [key,step,count] of [['width',m.stepX,m.columns],['height',m.stepY,m.rows]] as const) {
+      for(let n=0;next[key]<meta.minimum_size[key] && n<count;n++) {
+        const old=next[key];next[key]+=step;normalize(next,scene);if(next[key]<=old)break;
+      }
+    }
+  }
+  return next;
+}
+export function componentEditError(before: any, after: any, metadata: Record<string,any>): string {
+  for(const c of after.components) {
+    const minimum=metadata[c.component]?.minimum_size;
+    if(!minimum || (c.width>=minimum.width && c.height>=minimum.height && c.variant!=='nano'))continue;
+    const previous=before.components.find((p:any)=>p.id===c.id);
+    // Both objects originate from the same cloned editor scene. Unchanged old
+    // instances may accompany another widget's edit; editing one requires mini.
+    if(previous && JSON.stringify(previous)===JSON.stringify(c))continue;
+    return '宠物最小为 mini（160×80）；旧 nano 仅保留渲染，编辑请先选择 mini 或更大档位';
+  }
+  return '';
+}

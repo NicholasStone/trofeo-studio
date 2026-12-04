@@ -1,0 +1,15 @@
+DSH transparent pet bundled artwork and importer attribution
+Source repository: https://github.com/PC2005-cloud/dsh-pet
+Animation authors: PC2005-cloud/dsh-pet contributors.
+Character: 溟月 by 上善无形; DeepSeek maid-whale variant by ZipZipPipe.
+Artwork/animation: CC BY-NC-SA 4.0 (attribution, non-commercial, share alike).
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+Public derivatives must link the original repository above.
+Upstream code: MIT (code only). Trofeo application: GPL-3.0-or-later.
+Bundled artwork: 22 actions, 2,506 transparent 320x180 RGBA PNG frames, manifest.json and NOTICE.txt in studio-assets/pets/dsh, embedded in the CLI and native App.
+Changes: offline libvpx-vp9 alpha decoding, 12fps sampling preserving original clip durations, Lanczos scaling from 640x360 to 320x180. Shared source-space viewport [71,0,178,175] with spine x=160 and ground y=174; identical overhead decoration margin in every action, no pixel alpha changes. Full-frame mode preserves the original composition. Original WebM is not bundled.
+Verified local upstream commit: bea9f734ae540a5815db0dacee38093fd79c9a02.
+Per-action Chinese names and original WebM SHA-256 hashes are retained in manifest.json.
+Imported project NOTICE and manifest retain source, authors, license and transformation details.
+
+Compatibility: studio-assets/pets/dsh-v0171 retains the exact 22-action/845-frame 2/4/6fps pack for old copied Lua; same artwork license, attribution and original source hashes. These resources are not copied into user projects.

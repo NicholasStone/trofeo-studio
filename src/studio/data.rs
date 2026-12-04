@@ -19,6 +19,7 @@ pub struct Collector {
     media_players: std::sync::Arc<std::sync::Mutex<super::media_players::Players>>,
     lyrics: Option<super::lyrics::Monitor>,
     weather: Option<super::weather::Monitor>,
+    usage: Option<super::usage::Monitor>,
     weather_queries: Vec<super::weather::Query>,
     location: std::sync::Arc<std::sync::Mutex<super::location::Settings>>,
 }
@@ -39,6 +40,7 @@ impl Collector {
             media_players,
             lyrics: None,
             weather: None,
+            usage: None,
             weather_queries: Vec::new(),
             location,
         }
@@ -75,6 +77,12 @@ impl Collector {
         } else {
             self.weather = super::weather::Monitor::start(active, self.location.clone()).ok();
         }
+    }
+    pub fn set_usage(&mut self, queries: Vec<super::usage::Query>) {
+        if !queries.is_empty() && self.usage.is_none() { self.usage = Some(super::usage::Monitor::start()); }
+        // Keep an idle worker after disabling so render never joins a child/thread.
+        // The changed generation cancels the child within 25ms and discards old results.
+        if let Some(m) = &self.usage { m.set_queries(queries); }
     }
     pub fn set_media(&mut self, enabled: bool, data_dir: &Path) {
         if enabled && self.media.is_none() {
@@ -285,6 +293,7 @@ impl Collector {
                     .unwrap_or_else(|| json!([]))
             },
         );
+        d.insert("usage.providers".into(), self.usage.as_ref().map(|m| m.current()).unwrap_or_else(|| json!([])));
         d
     }
 }
@@ -389,7 +398,7 @@ pub fn sources() -> Value {
      {"key":"media.title","type":"string"},{"key":"media.artist","type":"string"},{"key":"media.album","type":"string"},{"key":"media.cover","type":"image"},{"key":"media.player","type":"string"},{"key":"media.player_id","type":"string"},{"key":"media.state","type":"string"},{"key":"media.status","type":"string"},{"key":"media.message","type":"string"},
      {"key":"media.position","type":"number","unit":"seconds"},{"key":"media.duration","type":"number","unit":"seconds"},{"key":"media.progress","type":"number","unit":"percent"},
      {"key":"media.lyrics","type":"array"},{"key":"media.lyrics_status","type":"string"},{"key":"media.lyrics_message","type":"string"},{"key":"media.lyrics_source","type":"string"},
-     {"key":"weather.locations","type":"array"},
+     {"key":"weather.locations","type":"array"},{"key":"usage.providers","type":"array"},
      {"key":"processes.chatgpt.status","type":"string"},{"key":"processes.dsh.status","type":"string"}
     ]);
     let list = sources.as_array_mut().unwrap();
@@ -402,6 +411,10 @@ pub fn sources() -> Value {
     list.push(json!({"key":"system.sensors.simulated","type":"boolean"}));
     list.push(json!({"key":"system.cpu.temperature_c","type":"number","unit":"°C"}));
     list.push(json!({"key":"agents.snapshots","type":"array"}));
+    list.push(json!({"key":"agents.any.state","type":"string"}));
+    list.push(json!({"key":"agents.any.needs_attention","type":"boolean"}));
+    list.push(json!({"key":"agents.any.provider","type":"string"}));
+    list.push(json!({"key":"agents.any.updated_at","type":"number"}));
     for provider in ["kimi", "codex", "claude", "cursor", "dsh"] {
         for field in [
             "state",

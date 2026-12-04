@@ -6,11 +6,23 @@
 
 **本项目 100% 由 AI 编写，未经过人工代码审查（review）。**
 
-**版本：** `0.14.0` ｜ **许可证：** `GPL-3.0-or-later`
+**版本：** `0.18.2` ｜ **许可证：** `GPL-3.0-or-later`
 
-v0.14 新增本机第三方类型化数据推送：独立应用凭证、HTTP/CLI（含离线投递）、TTL三态、四个通用展示组件和管理调试面板。推送仅更新运行时数据，不编辑项目、切换场景或控制USB。使用方法见[接入文档](docs/external-api-v1.md)与[v0.14报告](V0_14_REPORT.md)。
+0.18.2：宠物新增默认开启的 `follow_music` 与 `media_state → media.state`；播放音乐时待机在 idle/idle_hum 间轮换。旧项目需精确升级草稿，在界面启用新输入绑定并自行应用。
 
-v0.13 支持多场景项目、预览与LCD播放分离、手动保持及时间/媒体/Agent自动切换规则。Lua与资源按项目共享，保存和应用仍处理整个项目。使用方式和兼容边界见 [Studio说明](STUDIO_README.md#v013-多场景与自动切换) 与 [v0.13报告](V0_13_REPORT.md)。
+0.18.1：订阅用量改用大读数与分档信息预算；六个附加信息开关默认关闭，配速和安全明细经过类型化白名单。
+
+0.18.0：内置宠物全量12fps、默认12，保持片段时长和5秒定格。旧项目脚本/素材与显式FPS不自动改写。
+
+0.17.1新增CodexBar专属Kimi、OpenCode Go、DeepSeek；DeepSeek使用严格人民币余额合同，不伪造百分比。
+
+v0.17 在订阅用量中增加 CodexBar 官方CLI适配（CLI可能刷新，凭证与缓存由CodexBar管理），透明宠物增加默认contain／可选cover图片适配。继承22动作／845帧统一主体视窗；cover是用户主动选择的裁切方式。
+
+v0.16 新增可选「订阅用量」Lua 组件：从组件库手动添加，显示套餐、动态额度窗口、剩余/已用比例、重置、更新时间和 stale。Codex 通过官方 CLI app-server 只读查询；可选 OpenUsage 只读 v2 缓存，不刷新或登录。仅已应用且正在播放的启用组件采集，不自动添加、保存或应用场景；没有 Claude/Kimi 原生额度支持。见[使用与数据合同](docs/subscription-usage-v1.md)。
+
+v0.14 新增本机第三方类型化数据推送：独立应用凭证、HTTP/CLI（含离线投递）、TTL三态、四个通用展示组件和管理调试面板。推送仅更新运行时数据，不编辑项目、切换场景或控制USB。使用方法见[接入文档](docs/external-api-v1.md)。
+
+v0.13 支持多场景项目、预览与LCD播放分离、手动保持及时间/媒体/Agent自动切换规则。Lua与资源按项目共享，保存和应用仍处理整个项目。使用方式和兼容边界见 [Studio说明](STUDIO_README.md#v013-多场景与自动切换)。
 
 
 ---
@@ -37,7 +49,7 @@ v0.13 支持多场景项目、预览与LCD播放分离、手动保持及时间/�
 
 - **编辑画布**：基于 Vue 与 Konva 的可视化画布，支持**草稿 / 保存 / 应用**工作流。
 - **Lua 组件与数据绑定**：内置并支持 Lua 组件与动态数据绑定。
-- **内置组件类型**：CPU、内存、时钟、表盘、月历、天气、音乐、歌词、Agent 状态、音频频谱、自定义图文。
+- **内置组件类型**：CPU、内存、时钟、表盘、月历、天气、音乐、歌词、Agent 状态、音频频谱、订阅用量、自定义图文。
 
 ### 布局、主题与显示控制
 
@@ -104,7 +116,7 @@ v0.13 支持多场景项目、预览与LCD播放分离、手动保持及时间/�
 
 - **通用工具**：Rust `stable`、Node.js `22+`、`npm`。
 - **Linux**：需安装 `pkg-config`、`libudev-dev`、`libpulse-dev`（以 Debian/Ubuntu 为例可执行 `sudo apt-get install pkg-config libudev-dev libpulse-dev`）；USB 设备权限需配置 udev 规则 `99-trofeo-lcd.rules`。
-- **Windows**：使用 MSVC 工具链（本轮未验证原生 Studio 打包）。
+- **Windows**：使用 MSVC 工具链（原生 Studio 打包未验证）。
 - **macOS**：需要 Xcode Command Line Tools 以及 **macOS 14.2+**。
 
 ### 2. 构建前端与引擎
@@ -185,3 +197,5 @@ python3 scripts/test_studio_api.py
   - 上游驱动项目：[sukualam/trofeo-lcd](https://github.com/sukualam/trofeo-lcd)
   - 协议逆向参考：[Lexonight1/thermalright-trcc-linux](https://github.com/Lexonight1/thermalright-trcc-linux)
 - **致谢项目与资源**：MacTR、apple_sensors、tiny-skia、fontdue、mlua、MediaRemoteAdapter、MiSans、NotoSC。第三方组件与字体资源的各自许可说明见 [NOTICE.md](NOTICE.md) 及对应资源目录。
+
+透明宠物（v0.15）：App 默认提供 DSH-PET 22段12fps透明动画（2,506帧），手动添加「透明宠物」即可使用，无需导入。默认 `dsh` 优先使用用户显式导入的同名项目素材；选择「内置 DSH（固定）」可恢复内置版并保留导入素材。七个状态均有多动作随机池，完整播放后切换；统一源坐标视窗保持动作间人物尺度、中轴与落脚一致，保留完整画面。支持现有 Agent 状态、四档与主题；素材 CC BY-NC-SA 4.0，署名、仅非商业、相同方式共享。动画作者 PC2005-cloud/dsh-pet 贡献者，原型上善无形，DeepSeek 版设计 ZipZipPipe；来源、许可链接、转换说明及 NOTICE 随源码和 App 保留。来源与用法：[透明宠物文档](docs/pet-animation-v1.md)、[原作者仓库](https://github.com/PC2005-cloud/dsh-pet)。

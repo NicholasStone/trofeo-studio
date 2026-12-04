@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Trofeo DSH PNG animation manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "id",
+    "width",
+    "height",
+    "source_repository",
+    "authors",
+    "license",
+    "license_url",
+    "code_license",
+    "non_commercial",
+    "share_alike",
+    "changes",
+    "clips"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "width": {
+      "const": 320
+    },
+    "height": {
+      "const": 180
+    },
+    "source_repository": {
+      "const": "https://github.com/PC2005-cloud/dsh-pet"
+    },
+    "authors": {
+      "const": "PC2005-cloud/dsh-pet contributors; 原型溟月：上善无形；DeepSeek 女仆鲸鱼娘设计：ZipZipPipe"
+    },
+    "license": {
+      "const": "CC BY-NC-SA 4.0"
+    },
+    "license_url": {
+      "const": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    },
+    "code_license": {
+      "const": "MIT (code only)"
+    },
+    "non_commercial": {
+      "const": true
+    },
+    "share_alike": {
+      "const": true
+    },
+    "changes": {
+      "type": "string",
+      "minLength": 1
+    },
+    "clips": {
+      "type": "object",
+      "required": [
+        "idle"
+      ],
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_-]{1,48}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/clip"
+      }
+    },
+    "source_commit": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{40}$"
+    },
+    "groups": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idle": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          }
+        },
+        "thinking": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          }
+        },
+        "working": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          }
+        },
+        "result": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          }
+        },
+        "waiting": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          }
+        },
+        "success": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          }
+        },
+        "error": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,48}$"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "frames",
+        "fps",
+        "source_duration_ms",
+        "source_sha256"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 144
+        },
+        "fps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "source_duration_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12000
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "crop": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 319
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 179
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 320
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 180
+            }
+          ],
+          "items": false,
+          "description": "Static all-frame subject bounds [x,y,width,height]; runtime checks source containment and alpha>4 coverage. Omitted v1 crops are inferred per action once."
+        }
+      }
+    }
+  }
+}

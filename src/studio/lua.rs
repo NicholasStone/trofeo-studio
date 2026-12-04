@@ -39,8 +39,13 @@ pub struct Descriptor {
     pub inputs: BTreeMap<String, Input>,
     #[serde(default)]
     pub animated: bool,
+    // Explicit opt-in keeps copied pre-0.18 pet scripts on their old material clock.
+    #[serde(default)]
+    pub pet_native_timing: bool,
     #[serde(default = "default_sizes")]
     pub sizes: BTreeMap<SizeVariant, SizePreset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_size: Option<SizePreset>,
     #[serde(default)]
     pub default_background: Option<String>,
     #[serde(default)]
@@ -55,6 +60,9 @@ pub struct Widget {
     budget: Rc<Cell<u64>>,
     pub descriptor: Descriptor,
     pub instance: Instance,
+    pet: Option<super::pet::Manifest>,
+    pet_crop: Option<BTreeMap<String, [u32; 4]>>,
+    active: Cell<bool>,
     pub theme: Option<super::theme::Palette>,
 }
 fn load(source: &str, file: &str) -> Result<(Lua, Table, Rc<Cell<u64>>)> {
@@ -89,7 +97,7 @@ fn load(source: &str, file: &str) -> Result<(Lua, Table, Rc<Cell<u64>>)> {
         },
     )?;
     let module: Table = lua
-        .load(source)
+        .load(super::pet::component_source(source))
         .set_name(format!("@components/{file}"))
         .eval()
         .with_context(|| format!("components/{file}"))?;
@@ -97,7 +105,11 @@ fn load(source: &str, file: &str) -> Result<(Lua, Table, Rc<Cell<u64>>)> {
 }
 pub fn descriptors(bundle: &Bundle) -> Result<BTreeMap<String, Descriptor>> {
     let mut out = BTreeMap::new();
-    for (file, source) in &bundle.scripts {
+    // Built-in library availability must not rewrite a project merely opened in the editor.
+    // A project-owned component with this id keeps its source and wins over the library.
+    for (file, source) in bundle.scripts.iter().map(|(f,s)| (f.as_str(),s.as_str()))
+        .chain(std::iter::once((super::usage::LIBRARY_FILE, super::usage::LUA))) {
+        if file == super::usage::LIBRARY_FILE && out.contains_key("usage.subscription") { continue; }
         let (lua, module, _) = load(source, file)?;
         let meta = lua.create_table()?;
         for key in [
@@ -107,13 +119,26 @@ pub fn descriptors(bundle: &Bundle) -> Result<BTreeMap<String, Descriptor>> {
             "properties",
             "inputs",
             "animated",
+            "pet_native_timing",
             "sizes",
             "default_background",
         ] {
             meta.set(key, module.get::<mlua::Value>(key)?)?;
         }
         let mut d: Descriptor = lua.from_value(mlua::Value::Table(meta))?;
-        d.file = file.clone();
+        d.file = file.into();
+        // Upgrade only the in-memory default exposed to new instances. Existing
+        // explicit selections and project Lua/source stay byte-for-byte unchanged.
+        if d.id == "pet.dsh" {
+            // Presets/minimum apply to new edits, including copied old Lua.
+            // Keep SizeVariant::Nano itself for legacy rendering and other widgets.
+            d.sizes.remove(&SizeVariant::Nano);
+            d.sizes.insert(SizeVariant::Mini, SizePreset { width: super::pet::MINIMUM_SIZE[0], height: super::pet::MINIMUM_SIZE[1] });
+            d.minimum_size = Some(SizePreset { width: super::pet::MINIMUM_SIZE[0], height: super::pet::MINIMUM_SIZE[1] });
+            if let Some(p) = d.properties.get_mut("pet") {
+                if p.kind == "pet" && p.default == "" { p.default = json!("dsh"); }
+            }
+        }
         for (name, input) in &mut d.inputs {
             if input.default_binding.is_none() {
                 input.default_binding = builtin_binding(&d.id, name)
@@ -137,12 +162,12 @@ pub fn descriptors(bundle: &Bundle) -> Result<BTreeMap<String, Descriptor>> {
             color(bg)?;
         }
         ensure!(
-            d.sizes.len() == 4
+            d.sizes.len() == (if d.id == "pet.dsh" { 3 } else { 4 })
                 && d.sizes.values().all(|p| p.width >= 10
                     && p.height >= 10
                     && p.width <= 4096
                     && p.height <= 4096),
-            "Four valid size presets required: {file}"
+            "Valid component size presets required: {file}"
         );
         ensure!(
             d.api_version == 1 && valid_id(&d.id),
@@ -196,7 +221,7 @@ fn builtin_binding(component: &str, input: &str) -> Option<&'static str> {
 }
 fn validate_property(k: &str, v: &Value, p: &Property) -> Result<()> {
     let ok = match p.kind.as_str() {
-        "string" | "color" | "asset" | "enum" => {
+        "string" | "color" | "asset" | "pet" | "enum" => {
             v.as_str().map(|s| s.len() <= 4096).unwrap_or(false)
         }
         "number" => v
@@ -244,11 +269,15 @@ impl Widget {
         let render = module.get("render")?;
         let update = module.get::<Option<Function>>("update")?;
         let state = lua.create_table()?;
+        state.set("rng", rand::random_range(1u32..2_147_483_647))?;
         if let Some(init) = module.get::<Option<Function>>("init")? {
             let props = lua.to_value(&instance.props)?;
             init.call::<()>((state.clone(), props))?;
         }
         Ok(Self {
+            pet: None,
+            pet_crop: None,
+            active: Cell::new(d.animated),
             theme: None,
             lua,
             render,
@@ -269,9 +298,20 @@ impl Widget {
         let mut data = BTreeMap::new();
         let mut statuses = BTreeMap::new();
         let mut sources = BTreeMap::new();
+        let pet_control = values.get("studio.pet_control");
+        let exclusive = matches!(self.descriptor.id.as_str(), "pet.dsh" | "agent.card")
+            && pet_control.is_some_and(|control| control["enabled"] == true);
         for (name, path) in &self.instance.bindings {
+            if exclusive { continue; }
             let input = &self.descriptor.inputs[name];
-            let source = if path == "@default" {
+            let pet_source;
+            // 仅 Agent 输入跟随所选 provider；媒体保留声明的默认绑定，
+            // 避免误读 agents.<provider>.media_state。
+            let source = if self.descriptor.id == "pet.dsh" && path == "@default"
+                && matches!(name.as_str(), "state" | "needs_attention") {
+                pet_source = format!("agents.{}.{}", self.instance.props["provider"].as_str().unwrap(), name);
+                pet_source.as_str()
+            } else if path == "@default" {
                 input.default_binding.as_deref().unwrap_or("")
             } else {
                 path.as_str()
@@ -292,11 +332,34 @@ impl Widget {
                     ensure!(compatible,"Input type mismatch: {}.{name}",self.instance.id);
                 }
             }
-            statuses.insert(name,status);
-            sources.insert(name,json!({"source":values.get(&format!("{source}.source")),"updated_at_ms":values.get(&format!("{source}.updated_at_ms")),"unit":values.get(&format!("{source}.unit"))}));
-            data.insert(name, value);
+            statuses.insert(name.as_str(),status);
+            sources.insert(name.as_str(),json!({"source":values.get(&format!("{source}.source")),"updated_at_ms":values.get(&format!("{source}.updated_at_ms")),"unit":values.get(&format!("{source}.unit"))}));
+            data.insert(name.as_str(), value);
         }
         let mut props = self.instance.props.clone();
+        if exclusive {
+            let control = pet_control.unwrap();
+            if self.descriptor.id == "pet.dsh" {
+                data.insert("state", control["state"].clone());
+                data.insert("needs_attention", control["needs_attention"].clone());
+                props.insert("react_to_agents".into(), json!(true));
+            } else {
+                let state = if control["needs_attention"] == true { "waiting_approval" }
+                    else { control["state"].as_str().unwrap() };
+                let status = format!("第三方 · {state}");
+                data.insert("agents", json!([{"name":"第三方","provider":"external","state":state,
+                    "status":status,"detail":"第三方独占控制","stats":"","project":"","activity":"","tool":"",
+                    "source":control["source"],"updated_at":control["updated_at_ms"],"needs_attention":control["needs_attention"]}]));
+                data.insert("status", json!(status));
+                data.insert("detail", json!("第三方独占控制"));
+                data.insert("stats", json!(""));
+                props.insert("provider".into(), json!("自动"));
+            }
+            for name in data.keys() {
+                statuses.insert(*name, control["status"].as_str().unwrap());
+                sources.insert(*name, json!({"source":control["source"],"updated_at_ms":control["updated_at_ms"]}));
+            }
+        }
         if let Some(p) = &self.theme {
             for (key, value) in &mut props {
                 if self.descriptor.properties[key].kind == "color" {
@@ -316,7 +379,7 @@ impl Widget {
                 }
             }
         }
-        let ctx=match self.lua.to_value_with(&json!({"props":props,"theme":self.theme,"variant":self.instance.variant.unwrap_or_else(|| SizeVariant::infer(self.instance.width,self.instance.height)),"style":{"background":self.instance.background.as_ref().or(self.descriptor.default_background.as_ref()),"opacity":self.instance.opacity},"data":data,"status":statuses,"sources":sources,"size":{"width":self.instance.width,"height":self.instance.height},"time":{"elapsed":elapsed,"dt":dt}}),mlua::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false))?{mlua::Value::Table(t)=>t,_=>unreachable!()};
+        let ctx=match self.lua.to_value_with(&json!({"props":props,"pet":self.pet,"pet_crop":self.pet_crop,"pet_control":pet_control,"theme":self.theme,"variant":self.instance.variant.unwrap_or_else(|| SizeVariant::infer(self.instance.width,self.instance.height)),"style":{"background":self.instance.background.as_ref().or(self.descriptor.default_background.as_ref()),"opacity":self.instance.opacity},"data":data,"status":statuses,"sources":sources,"size":{"width":self.instance.width,"height":self.instance.height},"time":{"elapsed":elapsed,"animation_elapsed":values.get("studio.animation_elapsed").and_then(Value::as_f64).unwrap_or(elapsed),"dt":dt}}),mlua::SerializeOptions::new().serialize_none_to_null(false).serialize_unit_to_null(false))?{mlua::Value::Table(t)=>t,_=>unreachable!()};
         ctx.set("state", self.state.clone())?;
         if let Some(f) = &self.update {
             f.call::<()>(ctx.clone())?;
@@ -325,6 +388,12 @@ impl Widget {
             .render
             .call(ctx)
             .with_context(|| format!("{} ({})", self.instance.id, self.descriptor.file))?;
+        if self.descriptor.id == "pet.dsh" {
+            // New scripts distinguish animation demand from Agent/status activity.
+            // Missing signal retains the exact old copied-script scheduling contract.
+            self.active.set(self.state.get::<Option<bool>>("animation_active")?
+                .unwrap_or(self.state.get::<bool>("active")?));
+        }
         ensure!(nodes.raw_len() <= 2048, "Component node limit exceeded");
         let mut out = Vec::new();
         for v in nodes.sequence_values::<mlua::Value>() {
@@ -342,17 +411,38 @@ pub struct SceneVm {
     pub metadata: BTreeMap<String, Descriptor>,
 }
 impl SceneVm {
+    /// Loading/previewing has no edit minimum: old nano instances retain their
+    /// original variant, pixels and Bundle bytes. Editors call this before replace.
+    pub fn validate_edit_sizes(previous: Option<&Scene>, edited: &Scene) -> Result<()> {
+        for c in edited.components.iter().filter(|c| c.component == "pet.dsh") {
+            if c.width < super::pet::MINIMUM_SIZE[0] as f32 || c.height < super::pet::MINIMUM_SIZE[1] as f32 || c.variant == Some(SizeVariant::Nano) {
+                ensure!(previous.is_some_and(|s| s.components.iter().any(|old| {
+                    let mut other_fields=old.clone();other_fields.props=c.props.clone();
+                    // Browser JSON roundtrips 1.0 as 1. Lua properties are numbers,
+                    // so that representation change must not migrate an old nano.
+                    other_fields == *c && old.props.len()==c.props.len() && old.props.iter().all(|(k,v)| match (v,c.props.get(k)) {
+                        (Value::Number(a),Some(Value::Number(b))) => a.as_f64()==b.as_f64(),
+                        (_,value) => value==Some(v),
+                    })
+                })),
+                    "宠物最小为 mini（160×80）；旧 nano 仅保留渲染，编辑请先选择 mini 或更大档位");
+            }
+        }
+        Ok(())
+    }
     pub fn new(bundle: &Bundle) -> Result<Self> {
         bundle.validate_size()?;
         let scene = Scene::parse(&bundle.source)?;
         let metadata = descriptors(bundle)?;
+        let pets = super::pet::manifests(bundle)?;
+        let mut pet_crops = BTreeMap::new();
         let mut widgets = Vec::new();
         for i in &scene.components {
             let d = metadata
                 .get(&i.component)
                 .with_context(|| format!("Unknown component: {}", i.component))?
                 .clone();
-            let source = &bundle.scripts[&d.file];
+            let source = if d.file == super::usage::LIBRARY_FILE { super::usage::LUA } else { &bundle.scripts[&d.file] };
             let mut instance = i.clone();
             if scene.canvas.grid.mode == super::model::GridMode::Logical
                 && instance.variant.is_none()
@@ -365,6 +455,16 @@ impl SceneVm {
                 ));
             }
             let mut widget = Widget::new(source, d, instance)?;
+            if widget.descriptor.id == "pet.dsh" {
+                widget.pet = widget.instance.props.get("pet").and_then(Value::as_str)
+                    .and_then(|id| super::pet::resolve_for_script(id, &pets, widget.descriptor.pet_native_timing));
+                if let Some(m) = &widget.pet {
+                    if !pet_crops.contains_key(&m.id) {
+                        pet_crops.insert(m.id.clone(), super::pet::subject_crops(m, bundle)?);
+                    }
+                    widget.pet_crop = Some(pet_crops[&m.id].clone());
+                }
+            }
             if let Some(selection) = &scene.theme {
                 widget.theme = Some(super::theme::widget_palette(selection));
             }
@@ -382,7 +482,7 @@ impl SceneVm {
     pub fn uses_lyrics(&self) -> bool {
         self.uses_source("media.lyrics")
     }
-    fn uses_source(&self, prefix: &str) -> bool {
+    pub(crate) fn uses_source(&self, prefix: &str) -> bool {
         self.widgets.iter().any(|w| {
             w.instance.visible
                 && w.instance.bindings.iter().any(|(name, value)| {
@@ -396,6 +496,12 @@ impl SceneVm {
                                 .unwrap_or(false))
                 })
         })
+    }
+    pub fn usage_requests(&self) -> Vec<super::usage::Query> {
+        self.widgets.iter().filter(|w| w.instance.visible && w.descriptor.id == "usage.subscription"
+            && w.instance.props.get("enabled") == Some(&json!(true))
+            && w.instance.bindings.get("providers").is_some_and(|p| p == "usage.providers" || p == "@default" && w.descriptor.inputs.get("providers").and_then(|i| i.default_binding.as_deref()) == Some("usage.providers")))
+            .filter_map(|w| super::usage::Query::from_props(&w.instance.props)).collect()
     }
     pub fn weather_requests(&self) -> Vec<super::weather::Query> {
         self.widgets
@@ -443,7 +549,7 @@ impl SceneVm {
     pub fn animated(&self) -> bool {
         self.widgets
             .iter()
-            .any(|w| w.instance.visible && w.descriptor.animated)
+            .any(|w| w.instance.visible && w.active.get())
     }
 }
 

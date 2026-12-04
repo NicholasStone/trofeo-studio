@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "id": "dsh",
+  "width": 320,
+  "height": 180,
+  "source_repository": "https://github.com/PC2005-cloud/dsh-pet",
+  "authors": "PC2005-cloud/dsh-pet contributors; 原型溟月：上善无形；DeepSeek 女仆鲸鱼娘设计：ZipZipPipe",
+  "license": "CC BY-NC-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  "code_license": "MIT (code only)",
+  "non_commercial": true,
+  "share_alike": true,
+  "changes": "Offline libvpx-vp9 alpha decoding; Lanczos 640x360 to 320x180 RGBA PNG; all clips 12fps, original playback durations retained. Shared source-space viewport [71,0,178,175], spine x=160 and ground y=174; characters already share source scale. Reserve identical overhead FX space in every action; no per-action alpha union controls scale. All RGBA frames and decorations remain intact. Original WebM excluded.",
+  "clips": {
+    "idle": {
+      "name": "待机呼吸休闲",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "deb965d05a85dacf5ff4a20faa757846f0d11679598c3ec578a5571487660395",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "idle_hum": {
+      "name": "悠闲哼歌",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "358905afc2c81a9ed478bcf121a8f2f19276766b1d382d0067456bd57d1d7dbb",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "idle_stretch": {
+      "name": "超大伸懒腰",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "0ac66d918cc5efd49be1273c3830de73eae5f9bdcd5fcb968d1b2f9b487705ad",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "idle_fan": {
+      "name": "摇扇纳凉",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "87d4b9454692484e4809b45071751b2144fc82fd8696fafabb32e19af98350f2",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "idle_cat": {
+      "name": "撸猫",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "068d84e944dfce17de1c5a2ee2a4bc391e2848dad88a7df4877ebf23cf38bcec",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "thinking": {
+      "name": "工作状态-思考冒泡",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "b4a36cfa28ea5d7089e362a01972c6e880297c6dcd0d39f1994efd889a3c1be5",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "thinking_cube": {
+      "name": "原地专心玩魔方",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "ad54da175ba86b19a84b73b3169fb418b2df016560bb274283f200aca351e712",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "working": {
+      "name": "工作状态-忙碌点按",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "b5d702e0c04adb7b255ac702001c24da36c8bf95efc891f693f4976986ab2435",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "working_code": {
+      "name": "写代码",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "0441287737cdbb993ce90dfa74c67ea4ea3549d8c8ea98946604668464589ed7",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "working_notes": {
+      "name": "轻快记录",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "1da04162fed5cd52bd4a6a6027a6902f50bda0969d34465bc2d332cf3679bbd5",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "result": {
+      "name": "工作状态-清点归档",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "8c84f58f3a9e7b912e1cbfd89f77eb3652053fc9b2844295c8440cb636305d3b",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "result_gift": {
+      "name": "拆礼物",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "6f781e7eac2b295417c80ff9468902280fdcf3ae5921d59977daa8dab537940c",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "result_bow": {
+      "name": "女仆屈膝礼仪",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "6536fb519ba73bbc338d30cf7286b14ffde1278b6d469c64573536dc0f896918",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "waiting": {
+      "name": "工作状态-原地踱步张望",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "a56c17ef901fa531324a46a04def2381f65922d319ec83dadde34d2a4669e411",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "waiting_look": {
+      "name": "东张西望",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "a20ed02ccc5e72075a3ca83fabb57d9aac5ded699f52d00ec6de72069799fcd5",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "waiting_meal": {
+      "name": "期待开饭",
+      "frames": 60,
+      "fps": 12,
+      "source_duration_ms": 5125,
+      "source_sha256": "4999759c8c32af0b5400518084ade31c9445c4e5e3ea40218efa28f2e79d9c3e",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "success": {
+      "name": "工作状态-雀跃庆祝",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "3ff681051a0bb4f152d7535d64b7f3194c30298bf56d41e521216a278f135d3e",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "success_happy": {
+      "name": "点击回应-开心跃动",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "86dcb0c3dd7b651de9c107e927d57a5c4224599101706dbdcc782fa48bcd0ad7",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "success_wave": {
+      "name": "点击回应-元气挥手",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "48cd729ccdcf746369942ea954d242e9afdd5643e1dac3827fa5e67450eb8776",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "error": {
+      "name": "工作状态-垂头叹气冒汗",
+      "frames": 58,
+      "fps": 12,
+      "source_duration_ms": 4917,
+      "source_sha256": "ab00c844e62221905574b4c070e0d7b6fa14fb2afa1064c27a160f10e25f7196",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "error_dizzy": {
+      "name": "碰撞回应-眩晕扶额",
+      "frames": 108,
+      "fps": 12,
+      "source_duration_ms": 9042,
+      "source_sha256": "f545deed612c2fa4c353de02a24c5251da6b602b95f5c1836ba4d842d75185f6",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    },
+    "error_game": {
+      "name": "玩游戏气急败坏",
+      "frames": 120,
+      "fps": 12,
+      "source_duration_ms": 10042,
+      "source_sha256": "8e406bc52cf2a20c9d288867367c4df7c45a5dc78443bc5c2fdc83835ac0b4c3",
+      "crop": [
+        71,
+        0,
+        178,
+        175
+      ]
+    }
+  },
+  "groups": {
+    "idle": [
+      "idle",
+      "idle_hum",
+      "idle_stretch",
+      "idle_fan",
+      "idle_cat"
+    ],
+    "thinking": [
+      "thinking",
+      "thinking_cube"
+    ],
+    "working": [
+      "working",
+      "working_code",
+      "working_notes"
+    ],
+    "result": [
+      "result",
+      "result_gift",
+      "result_bow"
+    ],
+    "waiting": [
+      "waiting",
+      "waiting_look",
+      "waiting_meal"
+    ],
+    "success": [
+      "success",
+      "success_happy",
+      "success_wave"
+    ],
+    "error": [
+      "error",
+      "error_dizzy",
+      "error_game"
+    ]
+  },
+  "source_commit": "bea9f734ae540a5815db0dacee38093fd79c9a02"
+}

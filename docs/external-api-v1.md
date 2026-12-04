@@ -1,4 +1,4 @@
-# Local external data API v1 · Trofeo Studio 0.14.0
+# Local external data API v1 · Trofeo Studio 0.15.0
 
 A local script supplies typed data. Studio's existing bindings and Lua components display it. A successful receipt means accepted data, with no promise that the display is on or USB has transmitted a frame.
 
@@ -27,7 +27,7 @@ TTL defaults to 30,000ms, with inclusive bounds 1,000–86,400,000ms. Reception 
 {"accepted_at":1796160000000,"update_id":17,"app_id":"demo"}
 ```
 
-Update IDs increase across successful local transactions. Management and status transactions can leave gaps. Accepted values persist in `DATA_DIR/external/state.json`; never edit this internal transport directly.
+`update_id` is a monotonic identifier for accepted data operations and is not guaranteed to be consecutive. Management and status transactions, other applications' transactions, and authenticated requests rejected after rate accounting can all leave gaps. A rejected batch does not change field values, `accepted_at`, or the application's `update_id`, but it can persist the rate-limit ledger. Accepted values persist in `DATA_DIR/external/state.json`; never edit this internal transport directly.
 
 `GET /api/v1/external/status` returns only the credential owner's declarations and status. `DELETE /api/v1/external/values/message` clears that field, returning a receipt. GET/PUT/DELETE share a per-application token bucket: 10 requests/second, burst 20. Initial write limits are 64 declared fields and 64KiB per request. Invalid batches publish no data. Clients should respect 429 and `Retry-After`; no automatic retry is included in the examples.
 
@@ -59,6 +59,34 @@ For string single values, `--value` is literal text. Number/boolean/array single
 When HTTP is available, CLI uses that external endpoint and its own application credential. It reads only the local instance address for routing. When HTTP is closed (Simple mode), the process is stopped, or a stale instance refuses connection, CLI uses the same authenticated writer under an exclusive cross-process lock. A private temporary file, fsync and atomic rename publish a batch. An interrupted temp write preserves the previous snapshot. CLI never falls back after an HTTP response or ambiguous write/read failure: report the error and reconcile status before a manual retry. The renderer watches offline changes every 50ms; it samples once per ordinary render tick and adds no push-specific frames.
 
 ## Management and persistence
+
+### Exclusive pet control (0.15.0 unreleased)
+
+The management session alone may GET/PUT `/api/v1/external/pet-control`. This is a local runtime policy for every built-in `pet.dsh` and `agent.card` instance in preview and applied playback, across scenes. In **第三方数据 → 第三方独占控制**, select one enabled application and its declared string state field, optionally a boolean attention field, enable the mode and save the setting. No project save/apply is required.
+
+PUT accepts a strict object:
+
+```json
+{"enabled":true,"app_id":"dsh","state_field":"state","attention_field":"attention"}
+```
+
+`enabled` is required. `app_id` and `state_field` must identify an enabled, unrevoked application's declared string field when enabling. `attention_field` is optional/null and, when supplied, must identify that same application's declared boolean field. Invalid configuration returns 422 without changing policy. `{"enabled":false}` exits the mode; a full disabled configuration may retain the source selection. Unknown keys are rejected. GET and successful PUT return those configuration fields plus `status` (ok/stale/unavailable), normalized `state`, `needs_attention`, `source`, and `updated_at_ms`. Only management authentication can read or change this policy; an active external credential receives 403 for either method.
+
+The chosen application keeps using the existing PUT values, DELETE field, status and push CLI contracts, with its own credential, field permissions, batch validation, rate limits and TTL. For example:
+
+```json
+{"values":{"state":{"type":"string","value":"thinking","ttl_ms":30000},"attention":{"type":"boolean","value":false,"ttl_ms":30000}}}
+```
+
+Recognized states are `thinking`, `running`, `working`, `tool`, `tool_result`, `result`, `reviewing`, `waiting_approval`, `waiting_input`, `completed`, and `error`. `idle` and all other strings render neutral idle. Completed/error clips play once and then idle. A valid true attention field turns a recognized active state into waiting; attention has its own TTL and cannot revive an expired/unavailable state. The returned state reports the selected string after normalization; `needs_attention` reports the effective attention flag.
+
+All original bindings, providers and pet Agent-response preferences remain stored but are ignored for these two component types during exclusivity. Their UI controls are disabled. Every Agent event, including running and needs_attention, is ignored by these instances; data from other applications also cannot take over. An unbound pet or one with Agent responses disabled still responds to the selected external source. Other component types retain their existing bindings and behavior.
+
+With no current state, at the exact TTL boundary, on DELETE, declaration removal/type change, disable, revoke or credential rotation, the pet returns to the ordinary idle clip and stays exclusive. It does not resume Agent bindings or random work-like rest clips. Exiting exclusivity resumes the previously stored bindings and preferences immediately. Enabling also stops an already-playing random rest segment. This changes no scene, layout, Lua, assets, bindings, project revision, saved/applied snapshot, runtime mode, audio, display or USB settings.
+
+Policy persists alongside the existing local registry in `external/state.json`, under the same file lock and atomic publication. Restart and offline CLI delivery preserve it, with absolute TTL semantics. Policy is excluded from project exports along with credentials and runtime values. A third-party push cannot change the mode or write any component, scene, layout or binding; extra push keys and undeclared fields are rejected as before.
+
+### Application registry
 
 The Studio management session alone may GET/POST `/api/v1/external/apps`. POST actions are `create`, `update`, `rotate`, `revoke`; `update` can rename, replace field declarations or enable/disable an app. Replacing a declaration's type/element type/unit clears its old value. Removing fields clears their values. Disable/revoke clears all app values immediately. Disable rejects the credential while disabled; re-enable restores an unrevoked credential. Revoke destroys the hash; a new credential requires rotation and enabling. Rotation invalidates the old credential and clears old values, keeping the current enabled setting.
 

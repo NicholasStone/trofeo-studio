@@ -3,7 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use fontdue::{Font, FontSettings, Metrics};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::{Arc, OnceLock},
 };
 use tiny_skia::*;
@@ -12,6 +12,7 @@ pub struct Renderer {
     font: Font,
     glyphs: HashMap<(char, u32), (Metrics, Vec<u8>)>,
     images: HashMap<String, Pixmap>,
+    image_order: VecDeque<String>,
     glass: HashMap<(u64, String), (image::RgbaImage, Pixmap)>,
     glass_revisions: Vec<u64>,
     pub gpu: super::gpu_glass::Glass,
@@ -99,11 +100,15 @@ impl Renderer {
             font,
             glyphs: HashMap::new(),
             images: HashMap::new(),
+            image_order: VecDeque::new(),
             glass: HashMap::new(),
             glass_revisions: Vec::new(),
             gpu: super::gpu_glass::Glass::default(),
             gpu_glass: HashMap::new(),
         })
+    }
+    pub fn image_cache_bytes(&self) -> usize {
+        self.images.values().map(|image| image.data().len()).sum()
     }
     pub fn configure_gpu(&mut self, mode: super::acceleration::Gpu) {
         self.gpu.configure(mode);
@@ -133,7 +138,7 @@ impl Renderer {
                 })
                 .unwrap_or(&vm.scene.canvas.background),
         )?;
-        pm.fill(Color::from_rgba8(c[0], c[1], c[2], 255));
+        pm.fill(Color::from_rgba8(c[0], c[1], c[2], c[3]));
         let mut glass_revision=0;
         if vm.widgets.iter().any(|w| w.instance.frosted_glass && w.instance.visible) {
             use std::hash::{Hash, Hasher};
@@ -557,12 +562,11 @@ impl Renderer {
                         };
                         (
                             asset,
-                            bundle
-                                .assets
-                                .get(asset)
-                                .map(Vec::as_slice)
-                                .or(builtin)
-                                .with_context(|| format!("Asset missing: {asset}"))?,
+                            if asset.starts_with(super::pet::BUILTIN_PREFIX) {
+                                super::pet::builtin_asset(asset)
+                            } else {
+                                bundle.assets.get(asset).map(Vec::as_slice).or(builtin)
+                            }.with_context(|| format!("Asset missing: {asset}"))?,
                         )
                     };
                     // Cache key includes content, so applied snapshots cannot see draft asset changes.
@@ -581,11 +585,7 @@ impl Renderer {
                         {
                             self.images.retain(|k, _| !k.starts_with("runtime-cover:"));
                         }
-                        ensure!(
-                            self.images.values().map(|p| p.data().len()).sum::<usize>()
-                                < 64 * 1024 * 1024,
-                            "Image cache full"
-                        );
+
                         let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
                             .with_guessed_format()?;
                         let mut limits = image::Limits::default();
@@ -606,33 +606,51 @@ impl Renderer {
                                 px[k] = ((px[k] as u16 * px[3] as u16 + 127) / 255) as u8;
                             }
                         }
+                        // Reuse the image cache with eight recent pet frames and a 64MiB total bound.
+                        while self.images.values().map(|p| p.data().len()).sum::<usize>() + raw.len() > 64 * 1024 * 1024
+                            || (asset.starts_with("pets/") && self.images.keys().filter(|k| k.starts_with("pets/")).count() >= 8) {
+                            let old = self.image_order.pop_front().context("Image exceeds cache budget")?;
+                            self.images.remove(&old);
+                        }
                         self.images.insert(
                             key.clone(),
                             Pixmap::from_vec(raw, IntSize::from_wh(iw, ih).context("Empty image")?)
                                 .context("Invalid image")?,
                         );
                     }
+                    self.image_order.retain(|old| old != &key && self.images.contains_key(old));
+                    self.image_order.push_back(key.clone());
                     let im = &self.images[&key];
                     if w == 0. || h == 0. {
                         continue;
                     }
                     let cover = n.get("fit").and_then(Value::as_str) == Some("cover");
+                    let (cx, cy, cw, ch) = if let Some(crop) = n.get("crop") {
+                        let crop: [u32; 4] = serde_json::from_value(crop.clone()).context("Image crop must be [x,y,width,height]")?;
+                        let [cx, cy, cw, ch] = crop;
+                        ensure!(cw > 0 && ch > 0 && cx as u64 + cw as u64 <= im.width() as u64 && cy as u64 + ch as u64 <= im.height() as u64, "Image crop outside source");
+                        (cx as f32, cy as f32, cw as f32, ch as f32)
+                    } else { (0., 0., im.width() as f32, im.height() as f32) };
                     let s = if cover {
-                        (w / im.width() as f32).max(h / im.height() as f32)
+                        (w / cw).max(h / ch)
                     } else {
-                        (w / im.width() as f32).min(h / im.height() as f32)
+                        (w / cw).min(h / ch)
                     };
+                    let bounds = if cover { Rect::from_xywh(x, y, w, h) }
+                        else { Rect::from_xywh(x + (w-cw*s)/2., y + (h-ch*s)/2., cw*s, ch*s) }.context("Image bounds")?;
+                    // Oversized pet cover geometry remains bottom-anchored, but its
+                    // image-area clip must exclude the status footer. Parent-local
+                    // coordinates also work inside groups; component layers bound the rest.
+                    let bounds = if let Some(clip) = n.get("clip") {
+                        let [left, top, width, height]: [f32; 4] = serde_json::from_value(clip.clone()).context("Image clip must be [x,y,width,height]")?;
+                        ensure!([left,top,width,height].iter().all(|v| v.is_finite() && v.abs() <= 16384.) && width > 0. && height > 0., "Invalid image clip");
+                        let Some(bounds) = bounds.intersect(&Rect::from_xywh(ox+left,oy+top,width,height).context("Image clip bounds")?) else { continue; };
+                        bounds
+                    } else { bounds };
                     let mut mask = Mask::new(pm.width(), pm.height()).context("Mask allocation")?;
-                    mask.fill_path(
-                        &PathBuilder::from_rect(
-                            Rect::from_xywh(x, y, w, h).context("Image bounds")?,
-                        ),
-                        FillRule::Winding,
-                        true,
-                        Transform::identity(),
-                    );
-                    let tx = x + (w - im.width() as f32 * s) / 2.;
-                    let ty = y + (h - im.height() as f32 * s) / 2.;
+                    mask.fill_path(&PathBuilder::from_rect(bounds), FillRule::Winding, true, Transform::identity());
+                    let tx = x + (w - cw * s) / 2. - cx*s;
+                    let ty = y + (h - ch * s) / 2. - cy*s;
                     pm.draw_pixmap(
                         0,
                         0,

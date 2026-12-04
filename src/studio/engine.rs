@@ -155,7 +155,7 @@ impl Engine {
         let s = self.state.lock().unwrap();
         json!({"revision":s.revision,"saved_revision":s.saved_revision,"valid_revision":s.valid_revision,"applied_revision":s.applied_revision,
             "scenes":s.draft.scene_project(),"playback":s.playback,"applied_scenes":s.applied.as_ref().map(|b|b.scene_project().scenes.into_iter().map(|e|json!({"id":e.id,"name":e.name})).collect::<Vec<_>>()).unwrap_or_default(),
-            "source":s.draft.source,"scripts":s.draft.scripts,"assets":s.draft.assets.keys().collect::<Vec<_>>(),"scene":Scene::parse(&s.draft.source).ok(),
+            "pets":super::pet::catalog(&s.draft),"source":s.draft.source,"scripts":s.draft.scripts,"assets":s.draft.assets.keys().collect::<Vec<_>>(),"scene":Scene::parse(&s.draft.source).ok(),
             "components":s.metadata,"diagnostics":s.diagnostics,"demo":s.demo,"audio_enabled":s.audio_enabled,"output":{"requested":s.output_requested,"status":s.output_status},"display":s.display.view(),"ui":s.ui,"media_players":s.media_players.lock().unwrap().view(),"location":self.native_location.view(&s.location.lock().unwrap()),"acceleration":{"settings":s.acceleration,"encoding":s.encoding_status,"gpu":s.gpu_status},"render_ms":s.render_ms,"data":s.values,"workspace":s.workspace,"disk_conflict":s.disk_conflict,"frame_seq":s.live.as_ref().map(|f|f.seq),"preview_clients":s.preview_clients})
     }
     pub fn switch_scene(&self, id:Option<String>, hold:bool) -> Result<()> {
@@ -168,17 +168,25 @@ impl Engine {
         s.playback.save(&s.data_dir)?; Ok(())
     }
     pub fn replace(&self, revision: u64, bundle: Bundle) -> Result<u64> {
+        self.replace_inner(revision, bundle, false)
+    }
+    /// Editor changes enforce current component minima; opening/importing a
+    /// legacy project uses replace and does not migrate its old nano instances.
+    pub fn replace_edited(&self, revision: u64, bundle: Bundle) -> Result<u64> {
+        self.replace_inner(revision, bundle, true)
+    }
+    fn replace_inner(&self, revision: u64, bundle: Bundle, editing: bool) -> Result<u64> {
         bundle.validate_size()?;
         let mut s = self.state.lock().unwrap();
         ensure!(s.revision == revision, "REVISION_CONFLICT");
-        let old = super::model::Scene::parse(&s.draft.source).ok();
-        let new = super::model::Scene::parse(&bundle.source).ok();
-        if old
-            .as_ref()
-            .is_some_and(|v| v.canvas.grid.mode == super::model::GridMode::Pixel)
-            && new
-                .as_ref()
-                .is_some_and(|v| v.canvas.grid.mode == super::model::GridMode::Logical)
+        let before=s.draft.scene_project(); let after=bundle.scene_project();
+        // Parse scene boundaries once; partially typed source retains the existing
+        // asynchronous diagnostic behavior, while valid instance edits are checked.
+        let old_scenes: BTreeMap<_,_>=before.scenes.iter().filter_map(|e| super::model::Scene::parse(&e.source).ok().map(|scene|(e.id.clone(),scene))).collect();
+        let new_scenes: BTreeMap<_,_>=after.scenes.iter().filter_map(|e| super::model::Scene::parse(&e.source).ok().map(|scene|(e.id.clone(),scene))).collect();
+        if editing { for (id,scene) in &new_scenes { SceneVm::validate_edit_sizes(old_scenes.get(id),scene)?; } }
+        if old_scenes.get(&before.preview).is_some_and(|v| v.canvas.grid.mode == super::model::GridMode::Pixel)
+            && new_scenes.get(&after.preview).is_some_and(|v| v.canvas.grid.mode == super::model::GridMode::Logical)
         {
             s.draft.save_snapshot(
                 &s.data_dir
@@ -223,6 +231,49 @@ impl Engine {
         s.apply_request = Some(revision);
         Ok(())
     }
+    /// Restore the applied project as a saved draft, without touching live playback.
+    pub fn discard_draft(&self, revision: u64) -> Result<u64> {
+        let _io = self.project_io.lock().unwrap();
+        let (bundle, values) = {
+            let s = self.state.lock().unwrap();
+            ensure!(s.revision == revision, "REVISION_CONFLICT");
+            let bundle = s.applied.clone().ok_or_else(|| anyhow::anyhow!("尚无已应用版本，无法恢复草稿"))?;
+            (bundle, s.values.clone())
+        };
+        // Validate every scene before writing anything, including non-preview scenes.
+        bundle.validate_size()?;
+        let mut renderer = Renderer::new()?;
+        for entry in &bundle.scene_project().scenes {
+            let selected = bundle.scene_bundle(&entry.id)?;
+            let vm = SceneVm::new(&selected)?;
+            let trial = renderer.render(&vm, &selected, &values, 0., 0.)?;
+            ensure!(trial.errors.is_empty(), "Scene {}: {}", entry.name, trial.errors.join("\n"));
+        }
+        let mut s = self.state.lock().unwrap();
+        ensure!(s.revision == revision, "REVISION_CONFLICT");
+        // Use the existing save destinations and workspace semantics. Holding the
+        // state at this boundary prevents edits being committed between check/write.
+        if let Some(path) = &s.workspace {
+            bundle.write_directory(path)?;
+        }
+        let stamp = s.workspace.as_ref().map(|p| Bundle::stamp(p)).transpose()?;
+        bundle.save_snapshot(&s.data_dir.join("project.zip"))?;
+        bundle.save_snapshot(&s.data_dir.join("draft.zip"))?;
+        s.draft = bundle;
+        s.revision += 1;
+        s.saved_revision = s.revision;
+        s.valid_revision = Some(s.revision);
+        // These revisions describe content equality; the live Frame/VM keeps its
+        // original generation and Lua state. This is deliberately not an apply.
+        s.applied_revision = Some(s.revision);
+        s.apply_request = None;
+        s.preview = None;
+        s.preview_pixels = None;
+        s.diagnostics.clear();
+        s.workspace_stamp = stamp;
+        s.disk_conflict = false;
+        Ok(s.revision)
+    }
     fn run(&self, mut renderer: Renderer) {
         let mut encoder=super::jpeg::Encoder::default();
         let mut acceleration=None;
@@ -239,6 +290,8 @@ impl Engine {
         data.set_agent_dir(self.state.lock().unwrap().data_dir.clone());
         let boot = Instant::now();
         let mut last_tick = Instant::now();
+        let mut animation_elapsed = 0.;
+        let mut animation_was_off = false;
         let mut recovered = 0;
         let mut last_recovery = Instant::now();
         let mut last_disk = Instant::now();
@@ -289,12 +342,16 @@ impl Engine {
                 )
             };
             if last_recovery.elapsed() > Duration::from_secs(2) && recovered != revision {
-                let (b, path) = {
-                    let s = self.state.lock().unwrap();
-                    (s.draft.clone(), s.data_dir.join("draft.zip"))
-                };
-                if b.save_snapshot(&path).is_ok() {
-                    recovered = revision;
+                // Serialize with save/discard so an older recovery write cannot
+                // overwrite the freshly restored draft snapshot.
+                if let Ok(_io) = self.project_io.try_lock() {
+                    let (b, rev, path) = {
+                        let s = self.state.lock().unwrap();
+                        (s.draft.clone(), s.revision, s.data_dir.join("draft.zip"))
+                    };
+                    if b.save_snapshot(&path).is_ok() {
+                        recovered = rev;
+                    }
                 }
                 last_recovery = Instant::now();
             }
@@ -402,6 +459,10 @@ impl Engine {
             external.insert(&mut values,external_now);
             let mut external_sampled=false;
             let t = boot.elapsed().as_secs_f64();
+            let animation_off = self.state.lock().unwrap().display.screen_off_now();
+            if !animation_off && !animation_was_off { animation_elapsed += dt; }
+            animation_was_off = animation_off;
+            values.insert("studio.animation_elapsed".into(), serde_json::json!(animation_elapsed));
             if let Some((rev, bundle, vm)) = &draft {
                 let needs_preview = {
                     let s = self.state.lock().unwrap();
@@ -452,6 +513,7 @@ impl Engine {
             if let Some(want) = apply {
                 if let Some((rev, bundle, _)) = &draft {
                     if *rev == want {
+                        let _io = self.project_io.lock().unwrap();
                         let valid = {
                             let s = self.state.lock().unwrap();
                             s.revision == want && s.valid_revision == Some(want)
@@ -502,6 +564,7 @@ impl Engine {
                 values.clone()
             };
             external.insert(&mut live_values,external_now);
+            live_values.insert("studio.animation_elapsed".into(), serde_json::json!(animation_elapsed));
             let next = {
                 use chrono::Timelike;
                 let mut s=self.state.lock().unwrap();
@@ -521,6 +584,14 @@ impl Engine {
                     Err(e)=>self.state.lock().unwrap().diagnostics.push(format!("Switch: {e:#}")),
                 }
             }
+            // Reconcile after apply/automatic switching, before pacing, so a removed
+            // source is cancelled in the same render turn. Only the currently applied/playing VM authorizes account access. Draft
+            // previews and components in other applied scenes cannot start collectors.
+            let usage_queries = {
+                let s = self.state.lock().unwrap();
+                if s.playback.current == live_scene { live.as_ref().map(|(_,_,vm)| vm.usage_requests()).unwrap_or_default() } else { vec![] }
+            };
+            data.set_usage(usage_queries);
             if let Some((rev, bundle, vm)) = &live {
                 let display = self.state.lock().unwrap().display;
                 let brightness = display.effective_now();
@@ -596,13 +667,16 @@ impl Engine {
                 .as_ref()
                 .or(live.as_ref())
                 .map(|(_, _, vm)| {
-                    let active = vm.animated()
-                        || demo
-                        || sound
+                    // Demo/audio data exists even in a pet-only scene. Only
+                    // consumers request continuous redraw; holds/blackout can sleep.
+                    let demand = |vm: &SceneVm| vm.animated()
+                        || (demo && vm.uses_source("system."))
+                        || (sound && vm.uses_source("audio.spectrum"));
+                    let active = !animation_off && (demand(vm)
                         || live
                             .as_ref()
-                            .map(|(_, _, vm)| vm.animated())
-                            .unwrap_or(false);
+                            .map(|(_, _, vm)| demand(vm))
+                            .unwrap_or(false));
                     pacing.refresh_rate(
                         active,
                         vm.scene.render.active_fps,

@@ -2,6 +2,18 @@
 
 本地运行的 LCD 可视化编辑器：Vue 编辑器、Lua 组件、TOML 布局、Rust 离屏渲染和 USB 输出。
 
+## v0.17 订阅用量
+
+从组件库选择「订阅用量 / usage.subscription」手动添加，选择 Codex 原生、OpenUsage 或 CodexBar、额度提供方、60–3600秒刷新间隔（默认300）、强调色及剩余/已用。添加时复制可编辑Lua；打开旧项目只提供库入口，保留原始项目字节和实例。没有自动保存/应用；确认场景后由用户按通常流程应用。
+
+只有已应用且正在播放场景内的可见、启用、绑定组件才采集。未应用草稿不查询账号。nano/mini显示最紧迫窗口，normal显示前两个窗口及重置，large显示最多8窗口、更新时间和明确stale；所有档位支持亮暗主题、旋转、多场景及ZIP快照。刷新失败保留成功值与原采集时间，没有有效窗口时显示配置提示。
+
+Codex 原生需要单独安装CLI并用ChatGPT订阅登录，只调用官方app-server读取额度，不发模型请求。OpenUsage 0.8需自行安装CLI（设置 → Advanced → Command Line）；只读其上次抓取的`openusage.limits.v2`缓存，不刷新、不登录、不读凭证、不启动App。本机未安装OpenUsage，实际缺失提示已验收；不宣称已连接真实账号。CodexBar需在其Settings → Advanced → Install CLI安装CLI并自行配置提供方；官方CLI可能刷新数据并复用其配置/凭证/缓存，Studio不启动其App或直接读取这些文件。Claude等可通过OpenUsage或CodexBar展示，Kimi/Claude原生额度未实现。
+
+默认绑定`usage.providers`数组。账号ID、邮箱及OpenUsage/CodexBar账号键与显示标签在解析边界丢弃，不进入页面/项目/日志；属性不接收命令、路径、URL或凭证。稳定字段、限额、子进程生命周期、跨平台边界与验收命令见[数据合同](docs/subscription-usage-v1.md)。
+
+CodexBar另支持已核实的`kimi`、`opencodego`、`deepseek`（共16项）；OpenUsage保持原13项。DeepSeek显示严格提取的人民币余额，不显示虚构的“剩余100%”；明细与账号标签丢弃，多账号仅匿名编号，失败保留金额并标STALE。已有项目复制的自定义Lua保持原样。
+
 ## v0.9–v0.10 新功能
 
 - 天气支持图标、3–5 日预报与日出日落，新增独立月历和表盘时钟，均支持四档尺寸。
@@ -15,10 +27,22 @@
 
 ## 使用
 
-当前源码版本为0.14.0。原生App构建产物在`studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`；默认用户数据位置见下文。macOS已构建验证，Windows/Linux的新传感器目前仅保留接口。日常界面开发可使用下文Vite热更新。
+当前定版版本为0.18.2。默认用户数据位置见下文。macOS已构建验证，Windows/Linux的新传感器目前仅保留接口。日常界面开发可使用下文Vite热更新。
 
 
 macOS App：打开 `Trofeo Studio.app`。窗口与浏览器访问同一服务，关闭窗口会切至 Web Server 模式并保持静默，菜单栏和屏幕播放继续运行；从菜单栏选择“退出 Trofeo Studio”结束运行。首次 Studio/Web Server 只预览，依次点击“应用到屏幕”和“开始输出”后才占用 LCD。需要先退出正在使用设备的旧 `zen` / MacTR 程序。
+
+### 放弃现在草稿，恢复成已应用
+
+顶部点击“放弃现在草稿，恢复成已应用”，核对确认框后继续。此操作会丢弃所有场景、脚本、资源、绑定及编辑器内尚未验证的改动，用当前已应用的**整个项目**替换草稿，同时覆盖已保存项目。恢复后显示“与屏幕版本一致”；页面原地更新，撤销历史及待确认的网格/规则编辑一并清空，不能通过撤销取回被放弃的草稿。尚无已应用版本时按钮禁用。
+
+恢复保留已应用项目原有的预览/默认场景，LCD 仍按当前播放场景、手动保持或自动规则继续。操作不执行 apply，不重建播放 Lua VM，不改写 `applied.zip`，不改变 USB、音频、显示、黑屏或运行模式。需要保留草稿时，请先导出项目 ZIP；编辑器内未验证的源码需先验证才会进入导出内容。
+
+管理 API：`POST /api/v1/discard-draft`，JSON 请求为 `{"revision":当前草稿版本号}`，沿用 Studio 管理会话或管理 Bearer、Host/Origin 检查，第三方数据凭证无权调用。revision 必须为非负整数，缺失/类型错误/未知字段返回 422；并发修改返回 409（`REVISION_CONFLICT`）；无已应用版本或已应用项目任一场景校验失败返回 422。这些拒绝路径均不修改内存草稿、工作区或三个项目快照。失败信息由响应 `error` 提供，磁盘写入错误沿用既有保存错误处理。
+
+成功返回与 `GET /api/v1/project` 相同的完整视图，revision 增加 1，`saved_revision`、`valid_revision`、`applied_revision` 均指向该 revision。此处 applied_revision 表示内容与已应用项目相同；持续播放的 Frame 保留原生成版本。`project.zip`、`draft.zip` 和工作区写入恢复后的完整 Bundle，移除资源沿用 `.studio/removed/` 规则。自动草稿恢复、保存、应用和恢复操作共用项目 I/O 锁。校验只使用临时 VM，播放 VM 不受影响。
+
+隔离验收：`cargo test --offline --features studio --test studio_discard_draft -- --test-threads=1` 与 `node scripts/test_studio_discard.mjs [隔离CLI路径]`。后者创建临时数据/空 Agent home/全新 Chrome profile，并强制 `--demo --no-usb`；只操作自行启动的实例。
 
 ### 三种运行模式
 
@@ -162,7 +186,7 @@ TOML 的绑定值 `"@default"` 表示使用组件输入声明的默认源；缺�
 
 ## Lua API v1
 
-组件样例在 `studio-templates/zen/components/`。脚本返回 `api_version=1`、唯一 `id`、`name`、`properties`、可选 `inputs` 及 `render(ctx)`。输入可声明 `default_binding="system.cpu.usage_percent"`，供编辑器的默认选项和 `@default` 使用；实例的手动选择优先。参数类型支持 string、number、boolean、color、enum、asset。
+组件样例在 `studio-templates/zen/components/`。脚本返回 `api_version=1`、唯一 `id`、`name`、`properties`、可选 `inputs` 及 `render(ctx)`。输入可声明 `default_binding="system.cpu.usage_percent"`，供编辑器的默认选项和 `@default` 使用；实例的手动选择优先。参数类型支持 string、number、boolean、color、enum、asset、pet。
 
 - `ctx.props`：含默认值的组件参数。
 - `ctx.data`：按实例 bindings 注入的数据，不可用值为 nil。
@@ -328,7 +352,7 @@ macOS后台每秒采集：`system.disk.percent`（Data卷）、`system.net.up/do
 
 状态随鉴权 `GET /api/v1/project` 的 `acceleration` 返回；`PUT /api/v1/acceleration` 接收 `{"encoding":"auto","gpu":"auto"}`，编码值为 `auto|hardware|software`，GPU值为 `auto|on|off`。当前平台外的实现不因设置为“开”而启用。
 
-离线回归：`cargo test --release --features studio --test studio_v012 -- --test-threads=1`。在能访问 Metal/VideoToolbox 的 macOS 主机上增加 `--include-ignored`，输出60帧基准、同像素PSNR和四档快照至 `artifacts/v0.12/`。HTTP/Chrome隔离验收：`node scripts/test_studio_acceleration.mjs`（临时目录、禁USB）。性能和用户实机验收清单见 `V0_12_REPORT.md`。
+离线回归：`cargo test --release --features studio --test studio_v012 -- --test-threads=1`。在能访问 Metal/VideoToolbox 的 macOS 主机上增加 `--include-ignored`，输出60帧基准、同像素PSNR和四档快照。HTTP/Chrome隔离验收：`node scripts/test_studio_acceleration.mjs`（临时目录、禁USB）。
 
 ### v0.13 多场景与自动切换
 
@@ -362,7 +386,7 @@ trofeo-studio switch-scene --data-dir DIR --scene SCENE_ID --hold
 trofeo-studio switch-scene --data-dir DIR --auto
 ```
 
-CLI要求HTTP处于Web Server/Studio模式；简洁模式无HTTP入口，切回Web Server后可使用。隔离验证：`cargo test --release --features studio --test studio_v013 -- --test-threads=1`，性能项增加`--include-ignored --nocapture`；`node scripts/test_studio_scenes.mjs`使用临时数据/Chrome配置、禁USB。真实LCD观感和长期行为见 `V0_13_REPORT.md` 验收清单。
+CLI要求HTTP处于Web Server/Studio模式；简洁模式无HTTP入口，切回Web Server后可使用。隔离验证：`cargo test --release --features studio --test studio_v013 -- --test-threads=1`，性能项增加`--include-ignored --nocapture`；`node scripts/test_studio_scenes.mjs`使用临时数据/Chrome配置、禁USB。
 
 
 ## v0.14 第三方数据与通用展示
@@ -380,4 +404,52 @@ trofeo-studio push --app demo --token-file /path/to/demo-token \
 
 每应用64字段，字符串4096字符、数组256项、单请求64KiB、10请求/秒与突发20。不同应用凭证/命名空间隔离；管理界面会话与第三方token不可混用。仅127.0.0.1开放，Host/Origin限制保持。外部注册表、摘要和当前值不导出至项目，导入后需在目标机器明确配置应用字段与权限；自定义Lua与已应用快照不被替换，旧场景不自动插入新组件。
 
-接口、错误表、Schema和使用凭证文件的curl/Python/Node示例见[External API v1](docs/external-api-v1.md)，验证及独立包见[V0_14_REPORT.md](V0_14_REPORT.md)。组件直写、external WS/SSE、局域网/公网、远程Lua/安装、桌宠与完整渲染器迁移不在此版本。
+接口、错误表、Schema和使用凭证文件的curl/Python/Node示例见[External API v1](docs/external-api-v1.md)。组件直写、external WS/SSE、局域网/公网、远程Lua/安装、桌宠与完整渲染器迁移不在此版本。
+
+## v0.15 透明宠物
+
+0.18.2 新模板增加默认开启的“跟随音乐哼歌”（`follow_music`）与 `media_state → media.state` 默认输入：播放时待机池为 idle/idle_hum，哼歌约半；暂停、停止、缺失或关闭恢复原池，Agent、第三方独占、终态及冻结时钟语义保留。旧项目不自动迁移，真实项目仅精确替换草稿中的 pet.lua，保留实例属性；旧实例需用户在界面启用 `media_state → @default`（或 `media.state`），审核后自行应用。
+
+宠物默认按任意 Agent 的有效活动聚合状态；可关闭“响应 Agent”或取消 state 绑定，独立完整播放随机休闲片段。“待机间隔”默认5秒、允许0–60秒：每段完整播放后停在最后一帧，再随机选择不连续重复的下一段；0秒保持旧即时切换行为。该间隔也适用于旧无groups素材的混合休闲池和第三方独占idle；工作、思考、结果、等待动画不增加间隔，success/error仍只播一次后回休闲，Agent活动立即抢占。播放和停留共用可冻结的单调时间轴，恢复不补播，晚tick跳过完整周期且只选一次下一段。手动绑定优先于默认提供方。内置素材采用固定源视窗 [71,0,178,175]，中轴160、落脚174；人物源帧本来同尺度，所有动作固定预留相同顶部特效空间，气泡不再改变动作间缩放。完整RGBA像素与“完整画面”、65%–100%缩放保留。人物连通域中位高度/有效面积及蓝色人物材质独立度量。
+
+旧随包宠物脚本仅按精确全文候选在`component_source`内存升级；包括早期stock和既有随包脚本（完整副本`studio-templates/zen/legacy/pet-motion-pack-v015.lua`），旧原版实例缺省也获得5秒。自定义Lua（包括只添加注释）始终保留；不宽松匹配、不改写项目Lua/TOML或Bundle导出字节，不自动保存/应用。
+
+App 默认提供 DSH-PET 22段12fps动画、2,506张透明PNG（主包约80.51MiB）、manifest与NOTICE。idle五段、thinking两段，working/result/waiting/success/error各三段；完整片段后随机切换且不连续重复。终态每次进入只播一次后回休闲，Agent活动立即抢占；第三方独占无值/过期仍普通idle。统一源视窗稳定人物尺度，移除多气泡 thinking_deep（含随机池和旧目录），保留其余动作的完整原alpha和装饰及完整画面模式；旧v1清单和旧随包Lua在内存兼容。组件库手动添加「透明宠物」即可使用，`pet` 默认 `dsh`，无需导入或 ffmpeg；新项目和旧项目中新添加的组件均有效。不会自动添加组件、保存/应用或批量修改草稿，旧实例显式空选择保持原样。
+
+可选在资源页导入本地七段 DSH WebM。`dsh` 优先使用项目显式导入的同名素材；属性「宠物素材」选择「内置 DSH（固定）」（`builtin:dsh`）即可恢复内置版，导入素材原样保留。内置帧使用保留路径 `pets/@builtin/dsh/`，从二进制读取，不复制到项目、不占项目40MiB预算；项目ZIP和快照只保存该选择，重启仍可用。旧版只带导入器的0.15.0构建需更新，或自行导入项目素材。
+
+支持现有 Agent 状态、四档、亮暗主题、旋转、透明度与多场景，完成一次后回待机。动画作者 PC2005-cloud/dsh-pet 贡献者，原型「溟月」上善无形，DeepSeek 版设计 ZipZipPipe；素材 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，署名、仅非商业、相同方式共享，公开衍生附 [原作者仓库](https://github.com/PC2005-cloud/dsh-pet)。VP9-alpha 离线解码、全动作12fps采样、Lanczos缩放到320×180 RGBA；manifest/NOTICE与App署名文件均保留转换说明。见 [解析、导入、状态与许可合同](docs/pet-animation-v1.md)。
+
+隔离回归：`cargo test --offline --features studio --test studio_default_pet -- --test-threads=1`、`node scripts/test_studio_default_pet.mjs target/release/trofeo-studio`。
+
+### 第三方独占控制（0.15.0 未发布）
+
+打开组件库的“第三方数据”，创建应用并声明string状态字段（例如`state`）及可选boolean关注字段（例如`attention`）。在“第三方独占控制”中选择获授权应用和字段，勾选启用并点击“保存独占控制设置”。设置立即作用于所有场景中的透明宠物与Agent状态卡片，无需保存或应用项目。
+
+独占期间，这些组件仅响应所选应用通过原外部API或push CLI推送的类型化数据。Agent运行、授权等待、完成与错误均不能抢占。提供方、响应开关和默认/自定义绑定保留在项目中，界面禁用并显示暂停状态；其他组件继续使用自己的数据绑定。取消独占并保存设置后，原配置立即恢复。
+
+没有值、TTL到期、字段被删除/改型或应用禁用/撤销时，宠物保持普通idle，不恢复Agent绑定，也不随机播放工作片段。来源仍显示ok/stale/unavailable。完成/错误动画播放一次后回idle。可选关注字段为true且状态有效时显示等待；过期状态不能被单独有效的关注字段唤起。
+
+管理API为`GET/PUT /api/v1/external/pet-control`，只接受Studio管理认证；第三方凭证只能推送自己的已声明字段，不能开关独占、修改场景/布局/绑定或其他组件。配置与凭证注册表独立于项目ZIP，重启继续按绝对TTL判定。完整合同见[External API v1](docs/external-api-v1.md)。隔离验收：`cargo test --offline --features studio --test studio_pet_control -- --test-threads=1`、`node scripts/test_studio_pet_control.mjs target/release/trofeo-studio`；脚本自动创建临时项目/数据/Agent目录/Chrome profile，禁用USB并清理。
+
+### 0.17.0：图片适配与CodexBar
+
+透明宠物新增“图片适配”：默认contain/完整显示保留0.16.1统一主体视窗，cover/填满裁切按可用图片区放大，可裁掉头发、裙摆、扇子或特效边缘。主体缩放、两种画面范围和状态栏继续有效，超出图片区不覆盖状态文字。旧内置Lua精确匹配后在内存添加默认contain，不写项目；定制脚本保持。此为0.17适配历史；0.18素材重抽见下文。
+
+订阅用量增加数据源CodexBar，“额度提供方”替代原“OpenUsage提供方”标签。需在CodexBar Settings → Advanced → Install CLI安装CLI，自行在CodexBar配置提供方；Studio仅通过固定路径官方CLI的JSON接入，不启动其App，不直接读取其凭证/缓存。CLI可能刷新，不属于只读缓存适配；只由已应用、可见、启用且绑定usage.providers的组件触发，失败保留成功快照并stale。账号标签和原始错误丢弃，多账号只匿名编号，没有路径/URL/账号/凭证输入。详见docs/subscription-usage-v1.md。
+
+0.16.1 未单独发布，功能并入 0.17.0。
+
+## 0.18.0 宠物12fps
+
+默认动画FPS为12，全部22段重抽12fps，保持原片段时长，休闲片段间默认5秒定格。播放动画请求活跃刷新，定格/黑屏降低需求且不补播，用户显示帧率上限优先。状态栏活动仍只表示Agent，不因待机播放变为工作色。内置构建预算96MiB；外部导入仍32MiB、1024项目条目、idle2fps。旧复制脚本使用只读0.17.1素材视图，已保存fps不改写；既有项目需用户另行批准升级脚本/素材后才能看到12fps。
+
+## 0.18.0 宠物最小尺寸
+
+nano 已于0.18.0从宠物可选档位移除，最小mini（160×80），其余normal/large保留；其他组件仍可用nano。新建、复制或修改宠物实例时，编辑器与SceneVm编辑边界同时校验实际物理宽高（逻辑格需向上取足够整格），小于最小值或新指定nano会拒绝，保持原草稿revision。
+
+加载既有项目不执行编辑最小值迁移：旧nano保留原尺寸、variant、脚本/素材时钟与可渲染语义，Bundle字节不改；编辑其他组件可携带未改的旧nano。要编辑该宠物，先显式选择mini或更大档位；保存/应用或打开项目不会擅自放大。新渲染矩阵使用mini最小值、mini自定义200×100、normal、large与4×4，原人物比例阈值不变，另测旧nano兼容渲染。
+
+## 0.18.1 订阅用量可读性
+
+主读数字号nano/mini/normal/large为20/28/32/44px，小档固定最紧张窗口，大档按信息预算显示最多4窗口；4×4遵循normal预算。重置/配速从normal起可选，更新时间/短来源/充值赠送/安全数值明细仅large可选，六项默认关闭。多账号保留匿名序号，余额不合计、不当百分比；旧复制Lua保持原字节，需用户批准后单独升级草稿。

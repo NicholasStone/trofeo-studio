@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const binary=path.resolve(process.argv[2]||'target/release/trofeo-studio');
-const root=await mkdtemp(path.join(tmpdir(),'trofeo-v014-')),data=path.join(root,'data'),out=path.resolve('artifacts/v0.14');await mkdir(out,{recursive:true});
+const root=await mkdtemp(path.join(tmpdir(),'trofeo-v014-')),data=path.join(root,'data'),out=path.resolve(process.env.TROFEO_TEST_OUTPUT||'artifacts/v0.14');await mkdir(out,{recursive:true});
 let engine,chrome,ws,base,management,info;
 let chromeDiagnostics="";
 const checks=[],errors=[],pacing=[];
@@ -61,8 +61,8 @@ try {
  check('random_independent_credentials',token.length===64&&b.token!==token);
  await req('external/values','PUT',batch('x'),401,null);await req('external/status','GET',undefined,401,'a'.repeat(64));await req('external/values','PUT',batch('x'),401,management);
  check('external_requires_dedicated_credential',true);
- for(const [route,method,body] of [['project','GET'],['save','POST'],['apply','POST',{revision:1}],['scenes','POST',{}],['playback','POST',{}],['display','POST',{}],['runtime','POST',{mode:'simple'}],['import','POST',{}],['agents/hooks','POST',{}],['external/apps','GET']]){await req(route,method,body,403,token);}
- await req('session','POST',{token},401,token);check('third_party_cannot_manage_project_session_scenes_lua_display_or_hooks',true);
+ for(const [route,method,body] of [['project','GET'],['save','POST'],['apply','POST',{revision:1}],['scenes','POST',{}],['playback','POST',{}],['display','POST',{}],['runtime','POST',{mode:'simple'}],['import','POST',{}],['agents/hooks','POST',{}],['external/apps','GET'],['external/apps','POST',{action:'create',app_id:'review-denied',name:'模拟拒绝用例',fields:{}}]]){await req(route,method,body,403,token);}
+ await req('session','POST',{token},401,token);check('third_party_cannot_manage_project_session_scenes_lua_display_or_hooks',!(await req('external/apps')).apps.some(a=>a.app_id==='review-denied'));
  await req('external/values','PUT',{values:{'external.other.message':{type:'string',value:'intrusion'}}},403,token);
  await req('external/values','PUT',{...batch('x'),display_name:'other'},422,token);check('namespace_and_identity_are_credential_owned',true);
  const receipt=await req('external/values','PUT',{values:{message:{type:'string',value:'模拟星港开放',ttl_ms:1000},progress:{type:'number',value:42},ready:{type:'boolean',value:false},samples:{type:'array',value:[3,-4,1.5]}}},200,token);
@@ -109,7 +109,7 @@ try {
  const offline=await Promise.all(Array.from({length:6},(_,i)=>cli(['--app','demo','--token-file',tokenFile,'--stdin'],JSON.stringify(batch('离线模拟'+i,1000)))));check('cli_offline_concurrent_atomic',offline.every(c=>c.code===0)&&new Set(offline.map(c=>JSON.parse(c.stdout).update_id)).size===6);
  await delay(1100);await start();check('restart_absolute_ttl',(await req('external/apps')).apps.find(a=>a.app_id==='demo').fields.message.status==='stale');
  await stop();await start('simple');c=await cli(['--app','demo','--token-file',tokenFile,'--stdin'],JSON.stringify(batch('简洁模拟',30000)));check('cli_simple_no_http',c.code===0);await stop();await start();check('restart_valid_snapshot_restored',(await req('external/apps')).apps.find(a=>a.app_id==='demo').fields.message.value==='简洁模拟');
- chrome=spawn(process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--window-size=1600,1100','--remote-debugging-port=0','--user-data-dir='+path.join(root,'chrome'),'about:blank'],{stdio:['ignore','ignore','pipe']});
+ chrome=spawn(process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--disable-gpu','--disable-background-networking','--disable-component-update','--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost','--no-first-run','--no-default-browser-check','--window-size=1600,1100','--remote-debugging-port=0','--user-data-dir='+path.join(root,'chrome'),'about:blank'],{stdio:['ignore','ignore','pipe']});
  chrome.stderr.on('data',b=>chromeDiagnostics+=b.toString());
  await until(()=>{if(chrome.exitCode!==null||chrome.signalCode!==null)throw new Error('Isolated Chrome exited before CDP: '+chromeDiagnostics.slice(-1500));return existsSync(path.join(root,'chrome/DevToolsActivePort'));});const port=(await readFile(path.join(root,'chrome/DevToolsActivePort'),'utf8')).split('\n')[0];const targets=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));let next=0;const pending=new Map();ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);});
  const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});

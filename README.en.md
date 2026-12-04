@@ -6,14 +6,26 @@
 
 **This project was 100% written by AI and has not undergone human code review.**
 
-**Version:** `0.14.0` | **License:** `GPL-3.0-or-later`
+**Version:** `0.18.2` | **License:** `GPL-3.0-or-later`
 
-v0.14 adds local typed data ingress with per-app credentials, HTTP/CLI including offline delivery, TTL status, four generic display components and a management/debug panel. Pushes update runtime data without editing projects or controlling scenes/display/USB. See the [API guide](docs/external-api-v1.md) and [v0.14 report](V0_14_REPORT.md).
+0.18.2 adds default-enabled `follow_music` and `media_state → media.state`: idle pets alternate idle/idle_hum while music plays. Existing projects require an explicit draft upgrade, enabling the new input binding in the UI, and user application.
 
-v0.13 adds multiple scenes with shared project scripts/assets, separate draft preview and applied playback, manual hold, and typed time/media/Agent switching rules. Saving and applying remain project-wide; applying starts the default scene. Legacy projects remain a single scene with no automatic rules. New multi-scene archives require v0.13. See the [Studio guide](STUDIO_README.md#v013-多场景与自动切换) and [v0.13 report](V0_13_REPORT.md).
+0.18.1 redesigns subscription cards around larger readings and size-specific information budgets, with six optional fields disabled by default.
+
+v0.17.1 adds CodexBar-only Kimi, OpenCode Go and DeepSeek. DeepSeek displays a strictly parsed CNY balance instead of a percentage.
+
+v0.17 adds the official CodexBar CLI source (which may refresh data and owns its credentials/cache) and pet image fitting with default `contain` and optional `cover`. The unified 22-action / 845-frame subject viewport remains; cover deliberately crops edges.
+
+v0.16 adds an optional **Subscription Usage** Lua widget, manually added from the library. It shows plans, duration-based quota windows, remaining/used percentages, resets, update time and stale status. Native Codex uses the official CLI app-server; optional OpenUsage reads its v2 cache without refreshing or signing in. Collection requires an enabled widget in the currently applied playing scene. No automatic instances, save or apply; no native Claude/Kimi quota adapters. See the [contract](docs/subscription-usage-v1.md).
+
+v0.14 adds local typed data ingress with per-app credentials, HTTP/CLI including offline delivery, TTL status, four generic display components and a management/debug panel. Pushes update runtime data without editing projects or controlling scenes/display/USB. See the [API guide](docs/external-api-v1.md).
+
+v0.13 adds multiple scenes with shared project scripts/assets, separate draft preview and applied playback, manual hold, and typed time/media/Agent switching rules. Saving and applying remain project-wide; applying starts the default scene. Legacy projects remain a single scene with no automatic rules. New multi-scene archives require v0.13. See the [Studio guide](STUDIO_README.md#v013-多场景与自动切换).
 
 
 ---
+
+0.18.0 samples all 22 bundled pet clips at 12fps (2,506 frames), with a default of 12 and the same clip durations and five-second holds. Existing project scripts/assets and saved FPS values are preserved.
 
 ## Overview
 
@@ -37,7 +49,7 @@ The screenshots below were captured using `--demo` simulated data to illustrate 
 
 - **Editing Canvas**: Vue / Konva visual canvas supporting a **draft / save / apply** workflow.
 - **Lua Widgets & Data Binding**: Supports Lua-based widgets and dynamic data binding.
-- **Built-in Widgets**: CPU, Memory, Clock, Dial/Gauge, Monthly Calendar, Weather, Music, Lyrics, Agent Status, Audio Spectrum, and Custom Text/Image.
+- **Built-in Widgets**: CPU, Memory, Clock, Dial/Gauge, Monthly Calendar, Weather, Music, Lyrics, Agent Status, Audio Spectrum, Subscription Usage, and Custom Text/Image.
 
 ### Layout, Themes & Display Controls
 
@@ -103,7 +115,7 @@ All commands below are relative to the repository root.
 
 - **Common**: Rust `stable`, Node.js `22+`, `npm`.
 - **Linux**: `pkg-config`, `libudev-dev`, `libpulse-dev` (e.g., on Debian/Ubuntu: `sudo apt-get install pkg-config libudev-dev libpulse-dev`); USB permissions require the udev rule `99-trofeo-lcd.rules`.
-- **Windows**: MSVC toolchain (native Studio packaging has not been verified in this cycle).
+- **Windows**: MSVC toolchain (native Studio packaging has not been verified).
 - **macOS**: Xcode Command Line Tools and **macOS 14.2+**.
 
 ### 2. Build Frontend & Engine
@@ -184,3 +196,5 @@ python3 scripts/test_studio_api.py
   - Upstream driver: [sukualam/trofeo-lcd](https://github.com/sukualam/trofeo-lcd)
   - Protocol reverse engineering: [Lexonight1/thermalright-trcc-linux](https://github.com/Lexonight1/thermalright-trcc-linux)
 - **Acknowledgements**: MacTR, apple_sensors, tiny-skia, fontdue, mlua, MediaRemoteAdapter, MiSans, and NotoSC. Third-party asset licenses are detailed in [NOTICE.md](NOTICE.md) and the respective asset directories.
+
+DSH-PET includes 22 transparent actions (2,506 frames at 12fps) by default: manually add the transparent pet component, with no import required. Seven state pools play complete random clips without consecutive repeats; a shared source-space viewport preserves character scale across actions and keeps full-frame viewing. Selection `dsh` prefers an explicitly imported project pack of the same name; `builtin:dsh` always restores the bundled pack without deleting user assets. Artwork by PC2005-cloud/dsh-pet contributors; character by 上善无形, DeepSeek variant by ZipZipPipe. [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): attribution, non-commercial, share alike. [Source, conversion details and NOTICE](docs/pet-animation-v1.md).
