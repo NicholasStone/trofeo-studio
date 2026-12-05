@@ -238,7 +238,8 @@ fn builtin_binding(component: &str, input: &str) -> Option<&'static str> {
 }
 fn validate_property(k: &str, v: &Value, p: &Property) -> Result<()> {
     let ok = match p.kind.as_str() {
-        "string" | "color" | "asset" | "pet" | "enum" => {
+        // Text properties use the same bounded string contract as existing string properties.
+        "string" | "text" | "color" | "asset" | "pet" | "enum" => {
             v.as_str().map(|s| s.len() <= 4096).unwrap_or(false)
         }
         "number" => v

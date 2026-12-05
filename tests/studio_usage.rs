@@ -519,7 +519,7 @@ fn rings_select_duration_extremes_fractions_geometry_and_fallbacks() {
 fn v0181_legacy_copies_keep_project_bytes_nano_money_and_empty_nodes() {
     let old=include_str!("fixtures/subscription-usage-v0181.lua");
     assert_eq!(old.as_bytes(),include_bytes!("../studio-templates/zen/legacy/subscription-usage-v0181.lua"));
-    assert_eq!(old.len(),8051);
+    assert_eq!(old.len(),8350);
     let mut renderer=Renderer::new().unwrap();
     for provider in ["kimi","deepseek"] {
         for (variant,w,h) in [(SizeVariant::Nano,80.,40.),(SizeVariant::Mini,160.,80.),(SizeVariant::Normal,320.,160.),(SizeVariant::Large,480.,320.),(SizeVariant::Normal,320.,308.)] {
@@ -544,6 +544,65 @@ fn v0181_legacy_copies_keep_project_bytes_nano_money_and_empty_nodes() {
                 if variant==SizeVariant::Nano||provider=="deepseek"||matches!(state,"disabled"|"waiting") {
                     assert_eq!(legacy_nodes,current_nodes,"{provider}/{variant:?}/{state}");
                     assert_eq!(png(&renderer.render(&legacy,&recovered,&data,0.,0.).unwrap().pixmap).unwrap(),png(&renderer.render(&current,&current_bundle,&data,0.,0.).unwrap().pixmap).unwrap());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn next_recharge_dates_countdowns_and_information_budget() {
+    use chrono::{TimeZone, Utc};
+    // Current day is March 17; March 18 is tomorrow under the specified UTC-day rule.
+    let now=Utc.with_ymd_and_hms(2030,3,17,12,0,0).unwrap().timestamp() as f64;
+    let output=std::env::var_os("TROFEO_RECHARGE_ARTIFACTS").map(std::path::PathBuf::from);
+    if let Some(dir)=&output {fs::create_dir_all(dir).unwrap();}
+    let mut renderer=Renderer::new().unwrap();
+    let cases=[
+        ("date","2030-03-18","日期",Some(now),"下次充值 · 03-18"),
+        ("tomorrow","2030-03-18","时间差",Some(now),"下次充值 · 明天"),
+        ("today","2030-03-17","时间差",Some(now),"下次充值 · 今天"),
+        ("later","2030-03-20","时间差",Some(now),"下次充值 · 3天后"),
+        ("cross-year","2027-01-05","日期",Some(now),"下次充值 · 2027-01-05"),
+        ("expired","2030-03-16","时间差",Some(now),"下次充值 · 已到期"),
+        ("raw","每月15号","时间差",Some(now),"下次充值 · 每月15号"),
+        ("no-now-date","2030-03-18","日期",None,"下次充值 · 2030-03-18"),
+        ("no-now-countdown","2030-03-18","时间差",None,"下次充值 · 2030-03-18"),
+        ("epoch","1970-01-01","时间差",Some(0.),"下次充值 · 今天"),
+        ("leap","2028-03-01","时间差",Some(Utc.with_ymd_and_hms(2028,2,28,12,0,0).unwrap().timestamp() as f64),"下次充值 · 2天后"),
+        ("century","2100-03-01","时间差",Some(Utc.with_ymd_and_hms(2100,2,28,12,0,0).unwrap().timestamp() as f64),"下次充值 · 明天"),
+        ("empty","","日期",Some(now),""),
+    ];
+    for provider in ["deepseek","kimi"] {
+        for (variant,w,h) in [(SizeVariant::Nano,80.,40.),(SizeVariant::Mini,160.,80.),(SizeVariant::Normal,320.,308.),(SizeVariant::Large,480.,320.)] {
+            for (label,raw,style,clock,expected) in cases {
+                let mut b=bundle();let mut s=Scene::parse(&b.source).unwrap();let c=&mut s.components[0];
+                c.width=w;c.height=h;c.variant=Some(variant);
+                c.props.insert("source".into(),json!("CodexBar"));c.props.insert("provider".into(),json!(provider));
+                // The empty case leaves both properties absent to exercise their defaults.
+                if !raw.is_empty() {c.props.insert("next_recharge".into(),json!(raw));c.props.insert("next_recharge_style".into(),json!(style));}
+                c.bindings.insert("now".into(),"@default".into());
+                // Options consume height; ensure the new account-level row coexists with them.
+                for key in ["show_breakdown","show_details","show_updated","show_source"] {c.props.insert(key.into(),json!(true));}
+                b.source=toml::to_string(&s).unwrap();
+                let vm=SceneVm::new(&b).unwrap();
+                let mut data=BTreeMap::from([("usage.providers".into(),redesign_data(provider))]);
+                if let Some(now)=clock {data.insert("studio.now".into(),json!(now));}
+                let nodes=vm.widgets[0].nodes(&data,0.,0.).unwrap();
+                let recharge=nodes.iter().filter(|n|n["type"]=="text" && n["text"].as_str().unwrap().starts_with("下次充值")).collect::<Vec<_>>();
+                let visible=!expected.is_empty() && (variant==SizeVariant::Large || provider=="deepseek" && variant==SizeVariant::Normal);
+                assert_eq!(recharge.len(),usize::from(visible),"{provider}/{variant:?}/{label}");
+                if visible {assert_eq!(recharge[0]["text"],expected,"{provider}/{variant:?}/{label}");}
+                for n in &nodes {
+                    let (x,y,nw,nh)=(n["x"].as_f64().unwrap(),n["y"].as_f64().unwrap(),n["width"].as_f64().unwrap(),n["height"].as_f64().unwrap());
+                    assert!(x>=0. && y>=0. && nw>0. && nh>0. && x+nw<=w as f64+0.01 && y+nh<=h as f64+0.01,"{provider}/{variant:?}/{label}: {n}");
+                }
+                for n in recharge {assert!(n["font_size"].as_f64().unwrap()>=16.);}
+                let rendered=renderer.render(&vm,&b,&data,0.,0.).unwrap();assert!(rendered.errors.is_empty(),"{:?}",rendered.errors);
+                if let Some(dir)=&output {
+                    if visible && ["date","tomorrow","raw"].contains(&label) {
+                        fs::write(dir.join(format!("{provider}-{variant:?}-{label}.png")),png(&rendered.pixmap).unwrap()).unwrap();
+                    }
                 }
             }
         }

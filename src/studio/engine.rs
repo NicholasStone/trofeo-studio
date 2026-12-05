@@ -463,6 +463,8 @@ impl Engine {
             if !animation_off && !animation_was_off { animation_elapsed += dt; }
             animation_was_off = animation_off;
             values.insert("studio.animation_elapsed".into(), serde_json::json!(animation_elapsed));
+            // One wall-clock sample serves preview and playback, independent of animation freeze.
+            values.insert("studio.now".into(), serde_json::json!(external_now as f64 / 1000.0));
             if let Some((rev, bundle, vm)) = &draft {
                 let needs_preview = {
                     let s = self.state.lock().unwrap();
@@ -565,6 +567,7 @@ impl Engine {
             };
             external.insert(&mut live_values,external_now);
             live_values.insert("studio.animation_elapsed".into(), serde_json::json!(animation_elapsed));
+            live_values.insert("studio.now".into(), serde_json::json!(external_now as f64 / 1000.0));
             let next = {
                 use chrono::Timelike;
                 let mut s=self.state.lock().unwrap();

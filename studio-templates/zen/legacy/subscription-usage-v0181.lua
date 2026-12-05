@@ -14,7 +14,10 @@ return {
   show_pace={type="boolean",default=false,label="显示配速状态（normal起）"},
   show_source={type="boolean",default=false,label="显示来源短句（large）"},
   show_breakdown={type="boolean",default=false,label="显示充值／赠送余额（large）"},
-  show_details={type="boolean",default=false,label="显示安全用量明细（large）"}
+  show_details={type="boolean",default=false,label="显示安全用量明细（large）"},
+  -- 手填账户级充值计划；留空关闭，不从上游推测日期。
+  next_recharge={type="text",default="",label="下次充值日期（YYYY-MM-DD，留空不显示）"},
+  next_recharge_style={type="enum",default="日期",options={"日期","时间差"},label="下次充值显示形式"}
  },
  inputs={providers={type="array",default_binding="usage.providers"}},
  render=function(c)

@@ -14,12 +14,39 @@ return {
   show_pace={type="boolean",default=false,label="显示配速状态（normal起）"},
   show_source={type="boolean",default=false,label="显示来源短句（large）"},
   show_breakdown={type="boolean",default=false,label="显示充值／赠送余额（large）"},
-  show_details={type="boolean",default=false,label="显示安全用量明细（large）"}
+  show_details={type="boolean",default=false,label="显示安全用量明细（large）"},
+  -- 手填账户级充值计划；留空关闭，不从上游推测日期。
+  next_recharge={type="text",default="",label="下次充值日期（YYYY-MM-DD，留空不显示）"},
+  next_recharge_style={type="enum",default="日期",options={"日期","时间差"},label="下次充值显示形式"}
  },
- inputs={providers={type="array",default_binding="usage.providers"}},
+ inputs={providers={type="array",default_binding="usage.providers"},now={type="number",default_binding="studio.now"}},
  render=function(c)
   local w,h=c.size.width,c.size.height
   local nano=c.variant=="nano" local compact=nano or c.variant=="mini" local large=c.variant=="large"
+  local recharge
+  local raw=c.props.next_recharge
+  if not compact and raw and raw~="" then
+   local y,m,d=raw:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+   local date=raw
+   if y then
+    y,m,d=tonumber(y),tonumber(m),tonumber(d)
+    -- Hinnant civil_days: UTC civil date -> days since 1970-01-01; no os library.
+    local function civil_days(year,month,day)
+     year=year-(month<=2 and 1 or 0)
+     local era=math.floor(year/400) local yoe=year-era*400
+     local doy=math.floor((153*(month+(month>2 and -3 or 9))+2)/5)+day-1
+     local doe=yoe*365+math.floor(yoe/4)-math.floor(yoe/100)+doy
+     return era*146097+doe-719468
+    end
+    local today=c.data.now and math.floor(c.data.now/86400)
+    if today and today>=civil_days(y,1,1) and today<civil_days(y+1,1,1) then date=raw:sub(6) end
+    if today and c.props.next_recharge_style=="时间差" then
+     local days=civil_days(y,m,d)-today
+     date=days<0 and "已到期" or days==0 and "今天" or days==1 and "明天" or string.format("%.0f天后",days)
+    end
+   end
+   recharge="下次充值 · "..date
+  end
   local pad=nano and 1 or compact and 6 or large and 16 or 12
   local width=math.max(1,w-pad*2)
   local fg=c.theme and c.theme.foreground or "#E8E8EC"
@@ -91,6 +118,7 @@ return {
   end
   if large and c.props.show_updated then footer[#footer+1]="更新 "..p.updated_text end
   if large and c.props.show_source then footer[#footer+1]=source=="codexbar" and "CodexBar · CLI可刷新" or source=="openusage" and "OpenUsage · 缓存" or "Codex · 只读额度" end
+  if large and recharge and not money then footer[#footer+1]=recharge end
   local footer_h=#footer*22
   -- nano 的 80×40 可读性与余额的金额语义沿用旧文本；只有百分比路径画环。
   if not money then
@@ -163,7 +191,7 @@ return {
    for i,line in ipairs(footer) do text(pad,h-pad-footer_h+(i-1)*22,width,22,line,16,muted) end
    return nodes
   end
-  local row_h=label_h+2+main_h+(reset and detail_h or 0)+(pace and detail_h or 0)+(breakdown and detail_h*2 or 0)
+  local row_h=label_h+2+main_h+(reset and detail_h or 0)+(pace and detail_h or 0)+(recharge and detail_h or 0)+(breakdown and detail_h*2 or 0)
   local gap=large and 18 or 12 local cols=w>=300 and 2 or 1
   local rows=math.max(1,math.floor((h-pad-top-footer_h+gap)/(row_h+gap)))
   -- At most four cards. Extra options consume real height and reduce the card
@@ -179,6 +207,8 @@ return {
    local dy=y+label_h+2+main_h
    if reset then text(x,dy,cw,detail_h,"重置 "..v.reset_text,large and 18 or 16,muted) dy=dy+detail_h end
    if pace then text(x,dy,cw,detail_h,v.pace and (v.pace.will_last_to_reset and "配速 · 可到重置" or "配速 · 可能提前耗尽") or "配速 · 暂无",large and 18 or 16,muted) dy=dy+detail_h end
+   -- Recharge is account-level: reserve the same row budget, draw it only once.
+   if i==1 and recharge then text(x,dy,cw,detail_h,recharge,large and 18 or 16,muted) dy=dy+detail_h end
    if breakdown then
     text(x,dy,cw,detail_h,"充值 "..(v.paid_text or "未知"),18,muted)
     text(x,dy+detail_h,cw,detail_h,"赠送 "..(v.granted_text or "未知"),18,muted)
