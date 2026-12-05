@@ -1,10 +1,11 @@
 export const variants = ["nano", "mini", "normal", "large"] as const;
 export type Variant = (typeof variants)[number];
-export const densities = [
-  { label: "密集", size: 20 },
-  { label: "中等", size: 40 },
-  { label: "大网格", size: 80 },
-];
+// [0.18.6] 像素模式退役，保留读取兼容，近期删除
+// export const densities = [
+//   { label: "密集", size: 20 },
+//   { label: "中等", size: 40 },
+//   { label: "大网格", size: 80 },
+// ];
 export const presets: Record<Variant, { width: number; height: number }> = {
   nano: { width: 80, height: 40 },
   mini: { width: 160, height: 80 },
@@ -245,7 +246,7 @@ export function rotateScene(scene: any, degrees: number) {
   scene.canvas.rotation = degrees;
 }
 
-export const logicalDensities=[{label:"小格",columns:48,rows:12},{label:"中格",columns:24,rows:6},{label:"大格",columns:12,rows:3}];
+export const logicalDensities=[{label:"小格",columns:48,rows:12},{label:"中格",columns:40,rows:10},{label:"大格",columns:32,rows:8}];
 export function cellRect(rect:any,scene:any){
  const m=gridMetrics(scene);
  return {col:Math.round((rect.x-m.offsetX)/m.stepX),row:Math.round((rect.y-m.offsetY)/m.stepY),columns:span(rect.width,m.x),rows:span(rect.height,m.y)};
@@ -267,14 +268,27 @@ export function logicalGrid(scene:any,columns:number,rows:number){
  return next;
 }
 
-// Component-owned presets are independent of the global variants: pet nano was
-// removed in 0.18, while other widgets and loaded legacy nano geometry remain.
+// Footprints only constrain explicit creation/size selection in an enabled logical
+// grid. Loading old geometry and rendering responsive Lua never invokes this path.
+export function footprintPx(meta: any, variant: Variant, scene: any): {width: number; height: number} | null {
+  const footprint=meta?.footprints?.[variant];
+  if(!footprint || !scene?.canvas.grid?.enabled || scene.canvas.grid.mode!=="logical")return null;
+  const m=gridMetrics(scene),rotated=(scene.canvas.rotation||0)%180!==0;
+  const columns=rotated?footprint.rows:footprint.columns, rows=rotated?footprint.columns:footprint.rows;
+  const anchorX=axis(scene.canvas.width,m.size,m.gap,m.fit,rotated?12:48);
+  const anchorY=axis(scene.canvas.height,m.size,m.gap,m.fit,rotated?48:12);
+  // Round the anchor's real pixel edges first, then ceil into the target grid.
+  // Coarser densities may enlarge a widget but must never lower its content budget.
+  const cols=m.columns===anchorX.count?columns:Math.ceil((edge(anchorX,columns)-edge(anchorX,0))/m.stepX);
+  const rs=m.rows===anchorY.count?rows:Math.ceil((edge(anchorY,rows)-edge(anchorY,0))/m.stepY);
+  return {width:edge(m.x,cols)-edge(m.x,0)-m.gap,height:edge(m.y,rs)-edge(m.y,0)-m.gap};
+}
 export function componentVariants(meta: any): Variant[] {
-  return variants.filter(v => (meta?.sizes || presets)[v]);
+  return variants.filter(v => (meta?.footprints ?? meta?.sizes ?? presets)[v]);
 }
 export function componentPreset(meta: any, desired: Variant, rect: any, scene: any): any {
   const available=componentVariants(meta),v=available.includes(desired)?desired:available[0];
-  const next={...rect,...(meta?.sizes?.[v] || presets[v]),variant:v};
+  const next={...rect,...(footprintPx(meta,v,scene) ?? meta?.sizes?.[v] ?? presets[v]),variant:v};
   normalize(next,scene);
   if(meta?.minimum_size && scene.canvas.grid.enabled) {
     const m=gridMetrics(scene);

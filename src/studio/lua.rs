@@ -29,6 +29,11 @@ pub struct Input {
     pub default_binding: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Footprint {
+    pub columns: u32,
+    pub rows: u32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Descriptor {
     pub api_version: u32,
     pub id: String,
@@ -44,6 +49,8 @@ pub struct Descriptor {
     pub pet_native_timing: bool,
     #[serde(default = "default_sizes")]
     pub sizes: BTreeMap<SizeVariant, SizePreset>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub footprints: BTreeMap<SizeVariant, Footprint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_size: Option<SizePreset>,
     #[serde(default)]
@@ -121,12 +128,22 @@ pub fn descriptors(bundle: &Bundle) -> Result<BTreeMap<String, Descriptor>> {
             "animated",
             "pet_native_timing",
             "sizes",
+            "footprints",
             "default_background",
         ] {
             meta.set(key, module.get::<mlua::Value>(key)?)?;
         }
         let mut d: Descriptor = lua.from_value(mlua::Value::Table(meta))?;
         d.file = file.into();
+        // Footprints belong to the built-in id, not its rendering source. Inject
+        // here so old projects' copied Lua works without upgrades or migrations.
+        if let Some((_, cells)) = super::footprints::BUILTIN.iter().find(|(id, _)| *id == d.id) {
+            d.footprints = [SizeVariant::Nano, SizeVariant::Mini, SizeVariant::Normal, SizeVariant::Large]
+                .into_iter().zip(cells).filter(|(_, (columns, _))| *columns > 0)
+                .map(|(v, &(columns, rows))| (v, Footprint { columns, rows })).collect();
+        }
+        ensure!(d.footprints.values().all(|f| (1..=48).contains(&f.columns) && (1..=12).contains(&f.rows)),
+            "Footprints must fit the 48×12 anchor grid: {file}");
         // Upgrade only the in-memory default exposed to new instances. Existing
         // explicit selections and project Lua/source stay byte-for-byte unchanged.
         if d.id == "pet.dsh" {

@@ -5,7 +5,7 @@ import CanvasEditor from "./CanvasEditor.vue";
 import { version as appVersion } from "../package.json";
 import CodeEditor from "./CodeEditor.vue";
 import {
-  variants, componentVariants, componentPreset, componentEditError,
+  variants, componentVariants, componentPreset, componentEditError, footprintPx,
   presets,
   gridStep,
   rotateScene,
@@ -13,7 +13,8 @@ import {
   gridMetrics,
   gridSpan,
   moveGroup,
-  densities,
+  // [0.18.6] 像素模式退役，保留读取兼容，近期删除
+  // densities,
   normalize,
   place,
   inferVariant,
@@ -254,9 +255,10 @@ const error = ref(""),
   live = ref(false),
   grid = ref(true),
   gridSettingsOpen = ref(false),
-  gridDraft = ref({ size: 20, gap: 0, fit: false }),
-  gridConversion = ref<any>(null),
-  gridChanges = ref<any[]>([]),
+  gridDraft = ref({ mode: "logical", enabled: true, columns: 48, rows: 12, size: 20, gap: 8, fit: true }),
+  // [0.18.6] 像素模式退役，保留读取兼容，近期删除
+  // gridConversion = ref<any>(null),
+  // gridChanges = ref<any[]>([]),
   addVariant = ref<Variant>("normal"),
   zoom = ref<number | null>(null),
   workspace = ref<HTMLElement>(),
@@ -279,6 +281,7 @@ const meta = computed(() => {
   if (current.value?.component !== "pet.dsh" || !descriptor) return descriptor;
   return petBindings(descriptor, current.value.props);
 });
+const currentFootprint = computed(() => footprintPx(meta.value,current.value?.variant,scene.value));
 type MediaPlayer = {id: string; name: string; built_in: boolean; seen: boolean; allowed: boolean};
 const playerBusy = ref(false), playerToAdd = ref("");
 const mediaPlayers = computed<MediaPlayer[]>(() => state.value?.media_players?.sources ?? []);
@@ -534,7 +537,8 @@ function batchTransform(values: any[]) {
       if (c && !c.locked) {
         Object.assign(c, v);
         normalize(c, scene.value);
-        if (v.width !== undefined || v.height !== undefined)
+        if ((v.width !== undefined || v.height !== undefined) &&
+            footprintPx(state.value.components[c.component],c.variant,scene.value)===null)
           c.variant = inferVariant(c.width, c.height, scene.value);
       }
     }
@@ -572,7 +576,7 @@ function field(key: string, value: any) {
   if (current.value)
     change(() => {
       current.value[key] = value;
-      if (["width", "height"].includes(key)) {
+      if (["width", "height"].includes(key) && !currentFootprint.value) {
         normalize(current.value, scene.value);
         current.value.variant = inferVariant(
           current.value.width,
@@ -685,18 +689,29 @@ function setVariant(v: Variant) {
     Object.assign(current.value, componentPreset(meta.value,v,current.value,scene.value)),
   );
 }
-function previewLogical(columns:number,rows:number){
+function previewLogical(columns:number,rows:number,gap=scene.value.canvas.grid.gap ?? 8){
  if(live.value || localDirty.value) {toast("请先返回草稿并验证源码");return;}
  const next=logicalGrid(scene.value,columns,rows);
- gridChanges.value=next.components.map((c:any,i:number)=>({id:c.id,before:scene.value.components[i],after:c})).filter((r:any)=>["x","y","width","height"].some(k=>r.before[k]!==r.after[k]));
- gridConversion.value=next;
+ next.canvas.grid.gap=gap;
+ // Rebuild from the original rectangles: free content snaps once, designed
+ // content takes its footprint at the target density in both preview and apply.
+ next.components=clone(scene.value.components).map((c:any)=>{
+   const m=state.value.components[c.component],v=c.variant || inferVariant(c.width,c.height,scene.value);
+   return footprintPx(m,v,next) ? componentPreset(m,v,c,next) : normalize(c,next);
+ });
+ // [0.18.6] 像素模式退役，保留读取兼容，近期删除
+ // gridChanges.value=next.components.map((c:any,i:number)=>({id:c.id,before:scene.value.components[i],after:c})).filter((r:any)=>["x","y","width","height"].some(k=>r.before[k]!==r.after[k]));
+ // gridConversion.value=next;
+ gridDraft.value={...next.canvas.grid};
+ return next;
 }
-function acceptLogical(){
- change(()=>{scene.value=gridConversion.value;});
- gridConversion.value=null;
- gridSettingsOpen.value=false;
- toast("换算已确认；进阶模式转逻辑模式前已自动备份，保存项目请点击保存");
-}
+// [0.18.6] 像素模式退役，保留读取兼容，近期删除
+// function acceptLogical(){
+//  change(()=>{scene.value=gridConversion.value;});
+//  gridConversion.value=null;
+//  gridSettingsOpen.value=false;
+//  toast("换算已确认；进阶模式转逻辑模式前已自动备份，保存项目请点击保存");
+// }
 function geometryMinimum(key:string) {
  const minimum=meta.value?.minimum_size?.[key] || 8;
  if(scene.value.canvas.grid.mode!=='logical')return minimum;
@@ -713,88 +728,73 @@ function geometryField(key:string,value:number){
  if(scene.value.canvas.grid.mode==="logical")change(()=>{setCellField(current.value,key,value,scene.value);});
  else field(key,value);
 }
-const gridMax = computed(() =>
-  Math.min(
-    256,
-    scene.value?.canvas.width || 256,
-    scene.value?.canvas.height || 256,
-  ),
-);
+// [0.18.6] 像素模式退役，保留读取兼容，近期删除
+// const gridMax = computed(() =>
+//   Math.min(
+//     256,
+//     scene.value?.canvas.width || 256,
+//     scene.value?.canvas.height || 256,
+//   ),
+// );
 const gridDensity = computed(() => {
-  const grid = gridConversion.value?.canvas.grid || scene.value?.canvas.grid;
-  return grid?.mode === "logical"
-    ? `logical-${Math.max(grid.columns, grid.rows)}`
-    : densities.some((d) => d.size === grid?.size)
-      ? String(grid.size)
-      : "custom";
+  const g=scene.value?.canvas.grid;
+  const columns=Math.max(g?.columns||0,g?.rows||0);
+  return g?.mode==="logical" && logicalDensities.some(d=>d.columns===columns) ? `logical-${columns}` : "";
 });
-const gridPreview = computed(() =>
-  gridMetrics({
-    canvas: {
-      ...scene.value?.canvas,
-      grid: {
-        enabled: true,
-        size: Math.max(8, Number(gridDraft.value.size) || 20),
-        gap: Math.max(0, Number(gridDraft.value.gap) || 0),
-        fit: !!gridDraft.value.fit,
-      },
-    },
-  }),
-);
+const gridPreview = computed(() => gridMetrics({canvas:{...scene.value?.canvas,grid:gridDraft.value}}));
 function openGridSettings() {
-  gridDraft.value = {
-    size: scene.value?.canvas.grid?.size || 20,
-    gap: scene.value?.canvas.grid?.gap || 0,
-    fit: !!scene.value?.canvas.grid?.fit,
-  };
+  const g=scene.value.canvas.grid,rotated=(scene.value.canvas.rotation||0)%180!==0;
+  gridDraft.value={...g,mode:"logical",enabled:true,columns:g.mode==="logical"?g.columns:rotated?12:48,rows:g.mode==="logical"?g.rows:rotated?48:12};
   gridSettingsOpen.value = true;
 }
-function setGrid(
-  size: number,
-  gap = scene.value?.canvas.grid?.gap || 0,
-  fit = !!scene.value?.canvas.grid?.fit,
-) {
-  if (
-    !Number.isInteger(size) ||
-    size < 8 ||
-    size > gridMax.value ||
-    !Number.isInteger(gap) ||
-    gap < 0 ||
-    gap > 64
-  ) {
-    toast(`格子边长需为 8–${gridMax.value}px，格间距需为 0–64px 的整数`);
-    return false;
-  }
-  if (live.value || localDirty.value) {
-    toast("请先返回草稿并验证源码");
-    return false;
-  }
-  change(() => {
-    scene.value.canvas.grid = { mode:"pixel",columns:24,rows:6,enabled: true, size, gap, fit };
-  });
-  return true;
-}
+// [0.18.6] 像素模式退役，保留读取兼容，近期删除
+// function setGrid(
+//   size: number,
+//   gap = scene.value?.canvas.grid?.gap || 0,
+//   fit = !!scene.value?.canvas.grid?.fit,
+// ) {
+//   if (
+//     !Number.isInteger(size) ||
+//     size < 8 ||
+//     size > gridMax.value ||
+//     !Number.isInteger(gap) ||
+//     gap < 0 ||
+//     gap > 64
+//   ) {
+//     toast(`格子边长需为 8–${gridMax.value}px，格间距需为 0–64px 的整数`);
+//     return false;
+//   }
+//   if (live.value || localDirty.value) {
+//     toast("请先返回草稿并验证源码");
+//     return false;
+//   }
+//   change(() => {
+//     scene.value.canvas.grid = { mode:"pixel",columns:24,rows:6,enabled: true, size, gap, fit };
+//   });
+//   return true;
+// }
 function pickDensity(value: string) {
-  if(value.startsWith("logical-")){const d=logicalDensities.find(d=>d.columns===Number(value.slice(8)))!;previewLogical(d.columns,d.rows);}
-  else if (value === "custom") openGridSettings();
-  else if (setGrid(Number(value))) {
-    gridDraft.value = { ...scene.value.canvas.grid };
+  if(value.startsWith("logical-")){
+    const d=logicalDensities.find(d=>d.columns===Number(value.slice(8)))!;
+    const next=previewLogical(d.columns,d.rows);
+    if(next)change(()=>{scene.value=next;});
   }
+  // [0.18.6] 像素模式退役，保留读取兼容，近期删除
+  // else if (value === "custom") openGridSettings();
+  // else if (setGrid(Number(value))) {
+  //   gridDraft.value = { ...scene.value.canvas.grid };
+  // }
 }
 function applyGridSettings() {
-  if (
-    setGrid(
-      Number(gridDraft.value.size),
-      Number(gridDraft.value.gap),
-      !!gridDraft.value.fit,
-    )
-  )
-    gridSettingsOpen.value = false;
+  const gap=Number(gridDraft.value.gap);
+  if(!Number.isInteger(gap)||gap<0||gap>64){toast("格间距需为 0–64px 的整数");return;}
+  const rotated=(scene.value.canvas.rotation||0)%180!==0;
+  const {columns,rows}=gridDraft.value;
+  const next=previewLogical(rotated?rows:columns,rotated?columns:rows,gap);
+  if(next){change(()=>{scene.value=next;});gridSettingsOpen.value=false;}
 }
-function presetRect(v: Variant) {
-  return scene.value
-    ? normalize({ x: 0, y: 0, ...presets[v] }, scene.value)
-    : presets[v];
+function presetRect(v: Variant, m?: any) {
+  return scene.value ? componentPreset(m,v,{x:0,y:0},scene.value) : presets[v];
 }
 
 const backgroundColor = computed(
@@ -875,7 +875,8 @@ async function discardDraft() {
       hydrate(s);
       selected.value = null;
       selection.value = [];
-      gridConversion.value = null;
+      // [0.18.6] 像素模式退役，保留读取兼容，近期删除
+      // gridConversion.value = null;
       gridSettingsOpen.value = false;
       rulesOpen.value = false;
       rulesDraft.value = [];
@@ -1289,7 +1290,7 @@ onBeforeUnmount(() => {
             <span>添加尺寸</span
             ><select v-model="addVariant">
               <option v-for="v in variants" :value="v">
-                {{ v }} · {{ scene?.canvas.grid.mode==='logical' ? gridSpan(presetRect(v).width,scene) : presetRect(v).width }}×{{ scene?.canvas.grid.mode==='logical' ? gridSpan(presetRect(v).height,scene,'y') : presetRect(v).height }} {{scene?.canvas.grid.mode==='logical'?'格':'px'}}
+                {{ v }}
               </option>
             </select>
           </div>
@@ -1311,7 +1312,7 @@ onBeforeUnmount(() => {
                           ? "▥"
                           : "◉"
             }}</span><span
-              >{{ m.name }}<small>{{ m.id }}</small><small v-if="m.minimum_size">最小 mini · 160×80</small></span
+              >{{ m.name }}<small>{{ m.id }}</small><small>{{ presetRect(addVariant,m).variant }} · {{scene?.canvas.grid.mode==='logical' ? gridSpan(presetRect(addVariant,m).width,scene) : presetRect(addVariant,m).width}}×{{scene?.canvas.grid.mode==='logical' ? gridSpan(presetRect(addVariant,m).height,scene,'y') : presetRect(addVariant,m).height}} {{scene?.canvas.grid.mode==='logical'?'格':'px'}}</small><small v-if="m.minimum_size">最小 mini · 160×80</small></span
             ><span class="tile-plus">+</span>
           </button>
           <button class="new-component" @click="addLua">
@@ -1445,12 +1446,14 @@ onBeforeUnmount(() => {
               @change="pickDensity(($event.target as HTMLSelectElement).value)"
             >
               <option v-for="d in logicalDensities" :value="`logical-${d.columns}`">{{ d.label }} · {{ d.columns }}×{{d.rows}}</option>
+              <!-- [0.18.6] 像素模式退役，保留读取兼容，近期删除
               <option v-for="d in densities" :value="String(d.size)">
                 进阶 · {{ d.size }}px
               </option>
               <option value="custom">
                 自定义 · {{ scene?.canvas.grid?.size }}px
-              </option></select
+              </option>
+              --></select
             ><button
               :class="{ active: gridSettingsOpen }"
               :disabled="live || !scene"
@@ -1500,8 +1503,16 @@ onBeforeUnmount(() => {
               ×
             </button>
           </div>
-          <p>逻辑网格以列、行定位，默认在组件之间和屏幕四周保留 8px 空隙；进阶模式保留像素吸附。切换前可预览影响，确认后修改草稿。</p>
-          <div class="grid-density-options"><button v-for="d in logicalDensities" @click="previewLogical(d.columns,d.rows)">{{d.label}} · {{d.columns}}×{{d.rows}}</button></div>
+          <p>选择密度预览格子大小，点击应用修改草稿；组件之间和屏幕四周使用同一间距，可撤销。</p>
+          <div class="grid-density-options"><button v-for="d in logicalDensities" @click="previewLogical(d.columns,d.rows,gridDraft.gap)">{{d.label}} · {{d.columns}}×{{d.rows}}</button></div>
+          <div class="grid-settings-fields">
+            <label>列数<input aria-label="网格列数" type="number" :value="gridDraft.columns" readonly /></label>
+            <label>行数<input aria-label="网格行数" type="number" :value="gridDraft.rows" readonly /></label>
+            <label>格间距（px）<input aria-label="格间距" type="number" min="0" max="64" step="1" v-model.number="gridDraft.gap" /></label>
+            <button class="primary" @click="applyGridSettings" :disabled="live">应用网格</button>
+          </div>
+          <p>每格约 {{gridPreview.cellWidth.toFixed(1)}} × {{gridPreview.cellHeight.toFixed(1)}}px</p>
+          <!-- [0.18.6] 像素模式退役，保留读取兼容，近期删除
           <details><summary>进阶 / 自定义像素网格</summary>
           <div class="grid-density-options">
             <button
@@ -1551,6 +1562,7 @@ onBeforeUnmount(() => {
           <p>
             应用后切换为进阶模式，保留像素位置与尺寸输入，可撤销。
           </p></details>
+          -->
         </section>
         <div class="preview-mode">
           <div>
@@ -1582,6 +1594,7 @@ onBeforeUnmount(() => {
             :theme-key="resolvePalette(uiSettings,systemDark).id"
             v-if="scene"
             :scene="scene"
+            :metadata="state.components"
             :selected="selected"
             :selection="selection"
             :image="image"
@@ -1989,7 +2002,7 @@ onBeforeUnmount(() => {
                 :disabled="current.locked"
                 @click="setVariant(v)"
               >
-                {{ v }}
+                {{ v }} · {{scene.canvas.grid.mode==='logical' ? gridSpan(presetRect(v,meta).width,scene) : presetRect(v,meta).width}}×{{scene.canvas.grid.mode==='logical' ? gridSpan(presetRect(v,meta).height,scene,'y') : presetRect(v,meta).height}} {{scene.canvas.grid.mode==='logical'?'格':'px'}}
               </button>
             </div>
             <p v-if="meta?.minimum_size" class="small muted" aria-label="宠物最小尺寸">nano 已于 0.18.0 移除，最小 mini（160×80）。旧 nano 可继续渲染；编辑请先选择 mini 或更大档位。</p>
@@ -2005,7 +2018,7 @@ onBeforeUnmount(() => {
                   ['y', 'Y'],
                   ['width', 'W'],
                   ['height', 'H'],
-                ]"
+                ].filter(([k])=>!currentFootprint || k==='x' || k==='y')"
                 ><span>{{ l }}</span
                 ><input
                   type="number"
@@ -2309,7 +2322,9 @@ onBeforeUnmount(() => {
         </div>
       </aside>
     </div>
+    <!-- [0.18.6] 像素模式退役，保留读取兼容，近期删除
     <dialog :open="!!gridConversion" class="conversion-dialog"><h3>确认逻辑网格换算</h3><p>确认后修改草稿，点击保存才保存项目。首次从进阶模式切换时，服务会先创建 pre-logical 备份。</p><p>{{gridChanges.length}} 个组件需要吸附，数据绑定保持原值。</p><table><thead><tr><th>组件</th><th>原位置 / 尺寸</th><th>换算后格坐标 / 跨度</th></tr></thead><tbody><tr v-for="r in gridChanges"><td>{{r.id}}</td><td>{{r.before.x}},{{r.before.y}} / {{r.before.width}}×{{r.before.height}}</td><td>{{r.after.cell.col}},{{r.after.cell.row}} / {{r.after.cell.columns}}×{{r.after.cell.rows}}</td></tr></tbody></table><button @click="gridConversion=null">取消</button><button class="primary" @click="acceptLogical">确认换算</button></dialog>
+    -->
     <footer class="statusbar">
       <span
         ><i class="status-dot"></i
