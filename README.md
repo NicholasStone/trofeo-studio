@@ -165,7 +165,7 @@ npm --prefix studio-app run build
 ```
 构建产物位于：`studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`。
 
-> 当前仅使用本地 ad-hoc 签名，**不宣称**已通过 Apple 公证（Notarization）、上架 App Store 或提供 GitHub Release 预编译下载。
+> 当前仅使用本地 ad-hoc 签名，**不宣称**已通过 Apple 公证（Notarization）或上架 App Store；GitHub Release 提供预编译包，但同样未公证，首次打开需在系统设置中允许。
 
 ### 7. 前端开发模式
 
