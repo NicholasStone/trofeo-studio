@@ -9,7 +9,7 @@ return {
   refresh_seconds={type="number",default=300,min=60,max=3600,label="刷新间隔（秒）"},
   accent={type="color",default="#7AC6FF",label="强调色"},
   display={type="enum",default="剩余",options={"剩余","已用"},label="显示比例"},
-  show_reset={type="boolean",default=false,label="显示重置时间（normal起）"},
+  show_reset={type="boolean",default=true,label="右侧显示重置时间（normal起）"},
   show_updated={type="boolean",default=false,label="显示更新时间（large）"},
   show_pace={type="boolean",default=false,label="显示配速状态（normal起）"},
   show_source={type="boolean",default=false,label="显示来源短句（large）"},
@@ -135,7 +135,7 @@ return {
    local a=windows[outer] local b=inner and windows[inner]
    local square=not large and w>=300 and h>=300
    local big=large or square
-   local content_top=compact and pad or big and 54 or 38
+   local content_top=compact and pad or big and 54 or reset and 34 or 38
    local content_h=h-pad-footer_h-content_top
    local cap=compact and 60 or square and 128 or large and 112 or 84
    local side=math.min(content_h,cap)
@@ -154,11 +154,57 @@ return {
     text(tx,42,tw,32,value(v),28,accent)
     return nodes
    end
+   if reset then
+    -- 右侧逐项对应额度与绝对重置时间；窄列分两行，不挤小字号。
+    local ordered={}
+    for i,v in ipairs(windows) do
+     ordered[#ordered+1]={v=v,index=i,color=i==outer and accent or i==inner and fg or muted}
+    end
+    -- 按窗口时长从短到长列出；未知放最后，等长保持数据原序与圆环配色。
+    table.sort(ordered,function(a,b)
+     local left=a.v.duration_minutes or math.huge local right=b.v.duration_minutes or math.huge
+     if left==right then return a.index<b.index end
+     return left<right
+    end)
+    local narrow=tw<180
+    local line_h=big and 24 or 19
+    local row_h=line_h*(narrow and 2 or 1)
+    local heading_h=big and 22 or 20
+    local pace_h=pace and b and 20 or 0
+    local count=math.min(#ordered,math.max(1,math.floor((content_h-heading_h-pace_h)/row_h)))
+    text(pad,pad,width,large and 26 or 22,title..(stale and " · STALE" or "")..(#list>count and " · +"..(#list-count) or ""),large and 20 or 18,stale and accent or fg)
+    local y=content_top+(content_h-heading_h-count*row_h-pace_h)/2
+    text(tx,y,tw,heading_h,"重置时间",big and 18 or 16,muted)
+    y=y+heading_h
+    for i=1,count do
+     local entry=ordered[i] local v=entry.v
+     local caption=label(v):gsub("^账号(%d+) · ","%1号·")
+     local bucket=source=="codex_native" and v.name:match("^(.-) · ")
+     if bucket then caption=bucket.." · "..caption end
+     if narrow then
+      text(tx,y,tw,line_h,caption,16,entry.color)
+      text(tx,y+line_h,tw,line_h,v.reset_text or "时间未知",16,muted)
+     else
+      -- 固定留出日期列；额度名过长也不能把真正的重置时间挤掉。
+      local time_w=large and 120 or 96
+      if tw-time_w-6<120 then caption=caption:gsub("^额度桶(%d+) · ","桶%1·"):gsub(" · ","·") end
+      text(tx,y,tw-time_w-6,line_h,caption,large and 18 or 16,entry.color)
+      text(w-pad-time_w,y,time_w,line_h,v.reset_text or "时间未知",large and 18 or 16,entry.color)
+     end
+     y=y+row_h
+     if v==b and pace then
+      text(tx,y,tw,20,v.pace and (v.pace.will_last_to_reset and "配速 · 可到重置" or "配速 · 可能提前耗尽") or "配速 · 暂无",16,muted)
+      y=y+20
+     end
+    end
+    for i,line in ipairs(footer) do text(pad,h-pad-footer_h+(i-1)*22,width,22,line,16,muted) end
+    return nodes
+   end
    local primary_h=big and 54 or 36 local secondary_h=big and 34 or 26
    local info_h=big and 22 or 16
    local primary_size=big and 44 or 32 local secondary_size=big and 28 or 22
    local heading_h=square and 22 or 0
-   local main_total=heading_h+primary_h+(reset and info_h or 0)+(b and (heading_h+secondary_h+(reset and info_h or 0)+(pace and info_h or 0)) or 0)
+   local main_total=heading_h+primary_h+(b and (heading_h+secondary_h+(pace and info_h or 0)) or 0)
    local middle={}
    for _,entry in ipairs(list) do if entry.index~=outer and entry.index~=inner then middle[#middle+1]=entry.v end end
    local extra_h=big and 22 or 20
@@ -181,7 +227,6 @@ return {
      text(tx+number_w+6,y+row_h-info_h-2,tw-number_w-6,info_h,caption,big and 18 or 16,muted)
     end
     y=y+row_h
-    if reset then text(tx,y,tw,info_h,"重置 "..v.reset_text,big and 18 or 16,muted) y=y+info_h end
     if i==2 and pace then text(tx,y,tw,info_h,v.pace and (v.pace.will_last_to_reset and "配速 · 可到重置" or "配速 · 可能提前耗尽") or "配速 · 暂无",big and 18 or 16,muted) y=y+info_h end
    end
    for i=1,count do
@@ -205,7 +250,7 @@ return {
    text(x,y,cw,label_h,(money and "" or c.props.display.." · ")..label(v),large and 18 or 16,muted)
    text(x,y+label_h+2,cw,main_h,value(v),large and 44 or 32,accent)
    local dy=y+label_h+2+main_h
-   if reset then text(x,dy,cw,detail_h,"重置 "..v.reset_text,large and 18 or 16,muted) dy=dy+detail_h end
+   if reset then text(x,dy,cw,detail_h,"重置 "..(v.reset_text or "时间未知"),large and 18 or 16,muted) dy=dy+detail_h end
    if pace then text(x,dy,cw,detail_h,v.pace and (v.pace.will_last_to_reset and "配速 · 可到重置" or "配速 · 可能提前耗尽") or "配速 · 暂无",large and 18 or 16,muted) dy=dy+detail_h end
    -- Recharge is account-level: reserve the same row budget, draw it only once.
    if i==1 and recharge then text(x,dy,cw,detail_h,recharge,large and 18 or 16,muted) dy=dy+detail_h end
