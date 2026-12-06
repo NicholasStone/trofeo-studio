@@ -6,11 +6,15 @@
 
 **This project was 100% written by AI and has not undergone human code review.**
 
-**Version:** `0.18.4` | **License:** `GPL-3.0-or-later`
+**Version:** `0.18.6` | **License:** `GPL-3.0-or-later`
 
 0.18.3 adds swaying, flute and violin animations, bringing the bundled pet to 25 actions and 2,866 frames. Default-enabled `follow_music` uses `media_state → media.state` to select five weighted idle actions during music playback, with complete clips and no consecutive repeats. Existing projects require an explicit draft upgrade, enabling the media input binding in the UI, and user application.
 
 0.18.4 introduces Apple Watch inspired concentric subscription rings for mini/normal/large/4×4: the outer ring shows the longest window and the inner ring the shortest. Nano, balances and the six optional fields retain their 0.18.1 behavior. See the [layout contract](docs/subscription-usage-v1.md#0184-圆环布局合同).
+
+0.18.5 fills tall narrow weather cards from top to bottom using the remaining height, adding detail rows for feels-like temperature, humidity, wind speed, a 3–5 day forecast, sunrise and sunset. Rows that do not fit are omitted entirely so the canvas never overflows; the footer keeps the source or update-delay status. When data is not ready, only the temperature and description remain; sunrise/sunset wrap onto two lines automatically when the width is insufficient.
+
+0.18.6 adds an optional user-entered next recharge date to subscription balances, displayed as an exact date or as a countdown (empty by default; shown on balance cards from normal upward and in the large footer). The 17 built-in widgets with preset designs use fixed-tier footprints on the logical grid, with density steps of 48×12 (small), 40×10 (medium) and 32×8 (large); existing instance sizes are not migrated. The pixel-grid entry is retired, but read compatibility for old projects is retained, and images and custom Lua widgets without declared footprints keep free scaling.
 
 v0.17.1 adds CodexBar-only Kimi, OpenCode Go and DeepSeek. DeepSeek displays a strictly parsed CNY balance instead of a percentage.
 
@@ -50,14 +54,16 @@ The screenshots below were captured using `--demo` simulated data to illustrate 
 - **Editing Canvas**: Vue / Konva visual canvas supporting a **draft / save / apply** workflow.
 - **Lua Widgets & Data Binding**: Supports Lua-based widgets and dynamic data binding.
 - **Built-in Widgets**: CPU, Memory, Clock, Dial/Gauge, Monthly Calendar, Weather, Music, Lyrics, Agent Status, Audio Spectrum, Subscription Usage, and Custom Text/Image.
+- **Subscription Usage**: Manually added from the widget library. For normal, large and 4×4, quota periods and local absolute reset times are shown per window on the right by default, ordered shortest to longest (unknown periods/times are shown as such; the rings on the left are unchanged); mini keeps a compact readout and nano stays text-only. Balances can optionally carry a user-entered "next recharge date" (exact date or countdown). Read-only display: no upstream sign-in or credential hosting (Codex/OpenUsage are read-only; CodexBar manages refresh through its official CLI).
 
 ### Layout, Themes & Display Controls
 
-- **Layout & Adaptation**: Four density presets, aspect-ratio adaptation, multi-line lyrics, logical grid mode and advanced pixel mode, and 4-way rotation.
-- **Themes & Visual Effects**: macOS-style rounded corners and minimalist tiles, an offline terminal color palette, an independent light/dark UI theme for Studio, and cached frosted glass effects.
+- **Layout & Adaptation**: Aspect-ratio adaptation, multi-line lyrics, 4-way rotation, and logical grid layout (the pixel-grid entry is retired, with read compatibility for old projects retained). Built-in widgets with preset designs use fixed-tier footprints on the logical grid; density steps are 48×12 (small), 40×10 (medium) and 32×8 (large), with anchored pixels rounded up when density changes. Images and custom Lua widgets without declared footprints keep free scaling; existing instance sizes are not migrated.
+- **Rendering Acceleration**: On macOS, hardware JPEG and GPU-accelerated frosted glass are available behind a local toggle; hardware failures fall back to software automatically, and the UI reports the reason.
+- **Themes & Visual Effects**: macOS-style rounded corners and minimalist tiles, an offline terminal color palette, an independent light/dark UI theme for Studio, and macOS full-resolution GPU-accelerated frosted glass with software cache fallback.
 - **Screen & Rendering Controls**: Manual/scheduled screen blanking, software brightness, and frame rate settings.
   - **Note**: Software blanking renders a black frame, while the **LCD backlight remains on**.
-- **Rendering Pipeline Status**: Production rendering uses `tiny-skia`, `fontdue`, and CPU-based JPEG encoding. GPU acceleration, hardware JPEG encoding, desktop pets, and third-party push integrations are **not part of the production feature set**.
+- **Rendering Pipeline Status**: Primary rendering still uses `tiny-skia` / `fontdue`; macOS can optionally use VideoToolbox hardware JPEG encoding (with automatic CPU fallback), and frosted glass offers both GPU-accelerated and software-cache paths. A full GPU renderer migration has not been implemented; transparent pets and third-party data push became production features in v0.15 and v0.14 respectively.
 
 ## Agent Integration
 
@@ -94,6 +100,7 @@ Closing the native window keeps the engine running in the background; the browse
 - Uses **Open-Meteo** with access to multiple weather data sources and optional device geolocation.
 - **Native App**: After clicking to grant permission, background updates run on-demand at most once per hour.
 - **CLI / Browser Mode**: Performs a single one-shot geolocation lookup.
+- **Vertical Card**: Emphasizes the weather icon and large temperature reading, layering high/low, feels-like temperature and humidity; secondary information is shown according to the remaining height, and the footer keeps the source or update-delay status.
 
 ### Lyrics
 

@@ -4799,7 +4799,7 @@ dependencies = [
 
 [[package]]
 name = "trofeo-studio-app"
-version = "0.18.4"
+version = "0.18.6"
 dependencies = [
  "cc",
  "tauri",
@@ -4810,7 +4810,7 @@ dependencies = [
 
 [[package]]
 name = "trofeo_lcd"
-version = "0.18.4"
+version = "0.18.6"
 dependencies = [
  "anyhow",
  "axum",

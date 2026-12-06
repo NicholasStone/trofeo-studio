@@ -50,26 +50,27 @@ test("density follows short dimension", () => {
   assert.equal(inferVariant(480, 320), "large");
 });
 
-test("medium and large density presets are visibly coarser", async () => {
-  const { densities, gridMetrics } = await import("./src/grid.ts");
-  assert.deepEqual(
-    densities.map((d) => d.size),
-    [20, 40, 80],
-  );
-  assert.deepEqual(
-    densities.map(
-      (d) =>
-        gridMetrics({
-          ...scene,
-          canvas: {
-            ...scene.canvas,
-            grid: { enabled: true, size: d.size, gap: 0 },
-          },
-        }).rows,
-    ),
-    [23, 11, 5],
-  );
-});
+// [0.18.6] 像素模式退役，保留读取兼容，近期删除
+// test("medium and large density presets are visibly coarser", async () => {
+//   const { densities, gridMetrics } = await import("./src/grid.ts");
+//   assert.deepEqual(
+//     densities.map((d) => d.size),
+//     [20, 40, 80],
+//   );
+//   assert.deepEqual(
+//     densities.map(
+//       (d) =>
+//         gridMetrics({
+//           ...scene,
+//           canvas: {
+//             ...scene.canvas,
+//             grid: { enabled: true, size: d.size, gap: 0 },
+//           },
+//         }).rows,
+//     ),
+//     [23, 11, 5],
+//   );
+// });
 test("gutter participates in both cell spans and free placement", () => {
   const s = {
     canvas: { ...scene.canvas, grid: { enabled: true, size: 80, gap: 12 } },
@@ -315,4 +316,53 @@ test("pet edit minimum rejects new and changed nano while preserving untouched o
  for(const bad of [{...legacy,props:{fps:5}},{...legacy,id:'copy'},{...legacy,width:159,height:80,variant:'mini'},{...legacy,width:160,height:79,variant:'mini'}])assert.match(componentEditError(before,{components:[bad]},metadata),/160×80/);
  assert.match(componentEditError({components:[]},before,metadata),/160×80/);
  assert.equal(componentEditError(before,{components:[{...legacy,width:160,height:80,variant:'mini'}]},metadata),'');
+});
+
+test('footprint variants take precedence and free widgets retain quick presets', async()=>{
+ const {footprintPx,logicalGrid}=await import('./src/grid.ts');
+ const s=logicalGrid({canvas:{width:1920,height:462,grid:{size:20}},components:[]},48,12);
+ const meta={sizes:presets,footprints:{mini:{columns:5,rows:8},normal:{columns:6,rows:10}}};
+ assert.deepEqual(componentVariants(meta),['mini','normal']);
+ assert.deepEqual(footprintPx(meta,'mini',s),{width:191,height:295});
+ assert.equal(footprintPx({},'mini',s),null);
+ assert.equal(footprintPx(meta,'mini',{...s,canvas:{...s.canvas,grid:{...s.canvas.grid,enabled:false}}}),null);
+ assert.equal(footprintPx(meta,'mini',scene),null);
+ assert.deepEqual(componentPreset({},'normal',{x:8,y:8},s),normalize({x:8,y:8,...presets.normal,variant:'normal'},s));
+});
+
+test('all 63 Rust footprints ceil into three densities and preset positions stay on cell edges', async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {footprintPx,logicalGrid,logicalDensities,gridMetrics,cellRect}=await import('./src/grid.ts');
+ assert.deepEqual(logicalDensities.map(d=>[d.columns,d.rows]),[[48,12],[40,10],[32,8]]);
+ // Read the Rust source of truth rather than maintaining a second footprint matrix.
+ const source=readFileSync(new URL('../src/studio/footprints.rs',import.meta.url),'utf8');
+ const entries=[...source.matchAll(/\("([\w.]+)", \[(.*?)\]\)/g)];
+ assert.equal(entries.length,17);
+ let count=0;
+ for(const [,id,pairs] of entries){
+  const footprints=Object.fromEntries([...pairs.matchAll(/\((\d+), (\d+)\)/g)].flatMap(([,c,r],i)=>+c?[[['nano','mini','normal','large'][i],{columns:+c,rows:+r}]]:[]));
+  const meta={footprints};
+  const anchorScene=logicalGrid({canvas:{width:1920,height:462,grid:{size:20}},components:[]},48,12);
+  for(const v of componentVariants(meta)){
+   count++;
+   const anchor=footprintPx(meta,v,anchorScene);
+   for(const d of logicalDensities){
+    const s=logicalGrid(anchorScene,d.columns,d.rows),m=gridMetrics(s);
+    const f=footprintPx(meta,v,s);
+    const cols=d.columns===48?footprints[v].columns:Math.ceil((anchor.width+m.gap)/m.stepX);
+    const rows=d.rows===12?footprints[v].rows:Math.ceil((anchor.height+m.gap)/m.stepY);
+    assert.ok(cols<=m.columns&&rows<=m.rows,`${id}/${v}/${d.label} must fit`);
+    assert.ok(f.width>=anchor.width&&f.height>=anchor.height,`${id}/${v}/${d.label} must not shrink`);
+    if(footprints[v].rows===12)assert.equal(rows,m.rows);
+    for(const x of [8,251,1900]){
+     const r=componentPreset(meta,v,{x,y:99},s),cell=cellRect(r,s);
+     assert.deepEqual([cell.columns,cell.rows],[cols,rows]);
+     assert.equal(r.x,8+Math.round(cell.col*m.stepX));
+     assert.equal(r.width,Math.round((cell.col+cols)*m.stepX)-Math.round(cell.col*m.stepX)-8);
+     assert.equal(r.height,Math.round((cell.row+rows)*m.stepY)-Math.round(cell.row*m.stepY)-8);
+    }
+   }
+  }
+ }
+ assert.equal(count,63);
 });

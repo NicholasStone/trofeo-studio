@@ -1,10 +1,10 @@
-local function text(n,x,y,w,size,value,color,align)
- n[#n+1]={type="text",x=x,y=y,width=math.max(1,w),font_size=math.max(14,size),text=value,color=color or "#E8E8EC",align=align or "left"}
+local function text(n,x,y,w,size,value,color,align,height)
+ n[#n+1]={type="text",x=x,y=y,width=math.max(1,w),height=height,font_size=math.max(14,size),text=value,color=color or "#E8E8EC",align=align or "left",valign=height and "middle" or nil}
 end
 local function number(v,fmt,unit) return type(v)=="number" and string.format(fmt,v)..(unit or "") or "--" end
 -- All documented Open-Meteo WMO codes; unknown values use a neutral cloud.
-local function icon(n,x,y,s,code,day,theme)
- local cloud=theme and theme.muted or "#B4C5DA"
+local function icon(n,x,y,s,code,day,theme,backdrop)
+ local cloud=theme and theme.foreground or "#DCE6F2"
  local sun_color=theme and theme.yellow or "#FFD56A"
  local rain=theme and theme.accent or "#7AC6FF"
  local snow=theme and theme.roles and theme.roles.secondary or "#B9E8FF"
@@ -16,8 +16,14 @@ local function icon(n,x,y,s,code,day,theme)
  end
  local sun=code==0 or code==1 or code==2
  if sun then
-  shape("circle",.22,.12,.43,.43,day==false and moon or sun_color)
-  if day~=false then for i=0,7 do local a=i*math.pi/4 line({{.435+math.cos(a)*.27,.335+math.sin(a)*.27},{.435+math.cos(a)*.34,.335+math.sin(a)*.34}},sun_color,.035) end end
+  if day==false then
+   -- 月牙只在显式底板上同色挖空，旧透明图标调用保留圆月。
+   if backdrop then shape("circle",.13,.11,.64,.64,moon) shape("circle",.34,.06,.56,.56,backdrop)
+   else shape("circle",.22,.12,.43,.43,moon) end
+  else
+   shape("circle",.22,.12,.43,.43,sun_color)
+   for i=0,7 do local a=i*math.pi/4 line({{.435+math.cos(a)*.27,.335+math.sin(a)*.27},{.435+math.cos(a)*.34,.335+math.sin(a)*.34}},sun_color,.035) end
+  end
  end
  if code~=0 and code~=1 then
   shape("circle",.12,.35,.39,.36,cloud) shape("circle",.35,.23,.45,.48,cloud)
@@ -71,23 +77,53 @@ return {
    end
    return n
   end
-  if tall and not tiny then
-   local pad=math.min(12,w*.08) local s=math.min(w*.65,h*.2,80)
-   text(n,pad,8,w-2*pad,mini and 14 or 18,name,muted,"center")
-   local y=32
-   if c.props.show_icon then icon(n,(w-s)/2,y,s,value.code,value.is_day,c.theme) y=y+s+8 end
-   text(n,pad,y,w-2*pad,math.min(w*.3,large and 48 or 36),temp,c.props.accent,"center") y=y+math.min(w*.3,large and 48 or 36)+10
-   text(n,pad,y,w-2*pad,16,description,nil,"center") y=y+24
-   if not mini then
-    text(n,pad,y,w-2*pad,14,"湿度 "..number(value.humidity,"%.0f","%"),muted,"center") y=y+22
-    text(n,pad,y,w-2*pad,14,"风 "..number(value.wind,"%.1f"," m/s"),muted,"center") y=y+26
-    local daily=value.daily or {}
-    if large then
-     local count=math.min(math.floor(c.props.forecast_days),#daily,math.max(0,math.floor((h-y-28)/24)))
-     for i=1,count do local d=daily[i] text(n,pad,y,w-2*pad,14,(d.date or ""):sub(6).." "..number(d.low,"%.0f","°").."/"..number(d.high,"%.0f","°"),muted,"center") y=y+24 end
-    end
-    if y+20<h then text(n,pad,h-22,w-2*pad,14,value.source or "Open-Meteo",muted,"center") end
+  if tall and not tiny and h>=220 then
+   local pad=large and 18 or 12 local width=w-pad*2
+   local fg=c.theme and c.theme.foreground or "#E8E8EC"
+   local daily=value.daily or {} local today=daily[1]
+   local footer_h=18 local bottom=h-pad-footer_h
+   local title_h=large and 28 or 24
+   text(n,pad,pad,width,large and 22 or 18,name,fg,"center",title_h)
+   local y=pad+title_h+8
+   if c.props.show_icon then
+    local s=math.min(w*.4,h*.24,large and 88 or 72)
+    local backdrop=(roles and roles.surface or c.theme and c.theme.card or "#1E2533"):sub(1,7)
+    n[#n+1]={type="circle",x=(w-s*1.16)/2,y=y-s*.04,width=s*1.16,height=s*1.16,fill=backdrop}
+    icon(n,(w-s)/2,y,s,value.code,value.is_day,c.theme,backdrop)
+    y=y+s+4
    end
+   local ts=math.min(w*.34,h*.22,large and 72 or 64)
+   -- 小高度旧实例仍保留主信息；先减少装饰与细节预算，不缩小正文。
+   ts=math.max(24,math.min(ts,bottom-y-54))
+   text(n,pad,y,width,ts,number(value.temperature,"%.0f","°"),c.props.accent,"center",ts+6)
+   y=y+ts+10
+   text(n,pad,y,width,large and 20 or 16,description,fg,"center",22)
+   y=y+26
+   if today and y+20<=bottom then
+    text(n,pad,y,width,14,"最高 "..number(today.high,"%.0f","°").."   最低 "..number(today.low,"%.0f","°"),muted,"center",20)
+    y=y+24
+   end
+   -- 竖卡先保证图标、温度与天气层级；次要信息只占剩余整行，来源独立留底。
+   local line=large and 24 or 20
+   local room=math.floor((bottom-y)/line)
+   local function row(t)
+    if room<1 then return false end
+    text(n,pad,y,width,14,t,muted,"center",line)
+    y=y+line room=room-1 return true
+   end
+   if type(value.temperature)=="number" then
+    local feels=type(value.feels_like)=="number" and "体感 "..number(value.feels_like,"%.0f","°") or nil
+    row((feels and feels.." · " or "").."湿度 "..number(value.humidity,"%.0f","%"))
+    row("风速 "..number(value.wind,"%.1f"," m/s"))
+    local count=math.min(math.floor(c.props.forecast_days),#daily)
+    for i=2,count do
+     local d=daily[i]
+     if not row((i==2 and "明日 " or (d.date or ""):sub(6).." ")..number(d.low,"%.0f","°").." / "..number(d.high,"%.0f","°")) then break end
+    end
+    if c.props.show_sun and today then row("日出 "..hm(today.sunrise).." · 日落 "..hm(today.sunset)) end
+   end
+   local footer=value.status=="stale" and "更新延迟 · "..hm(value.updated) or value.source or "Open-Meteo"
+   text(n,pad,h-pad-footer_h,width,14,footer,muted,"center",footer_h)
    return n
   end
   if tiny then

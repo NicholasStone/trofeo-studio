@@ -62,6 +62,63 @@ fn aspect_threshold_and_lyric_height_change_layout_without_changing_variant() {
     }
 }
 
+#[test]
+fn weather_portrait_redesign_keeps_hero_and_optional_details_inside_the_card() {
+    let output=std::env::var_os("TROFEO_WEATHER_ARTIFACTS").map(std::path::PathBuf::from);
+    if let Some(dir)=&output {std::fs::create_dir_all(dir).unwrap();}
+    let mut renderer=Renderer::new().unwrap();
+    for (label,variant,w,h) in [("device",SizeVariant::Mini,191.,295.),("normal",SizeVariant::Normal,231.,371.),("large",SizeVariant::Large,311.,447.)] {
+        for palette in ["macos-dark","macos-light"] {
+            for state in ["ok","night","stale","loading","unavailable"] {
+                for show_icon in [true,false] {
+                    let (mut b,_,mut data)=fixture("weather.current",variant,w,h);
+                    let mut scene=Scene::parse(&b.source).unwrap();
+                    scene.theme.as_mut().unwrap().palette=palette.into();
+                    scene.components[0].props.insert("show_icon".into(),json!(show_icon));
+                    b.source=toml::to_string(&scene).unwrap();
+                    let mut weather=data["weather.locations"][0].clone();
+                    weather["name"]=json!("上海");weather["status"]=json!(state);
+                    weather["source"]=json!("CMA · Open-Meteo");weather["updated"]=json!("2026-12-05T18:00");
+                    if state=="night" {weather["code"]=json!(1);weather["is_day"]=json!(false);weather["description"]=json!("大部晴朗");weather["status"]=json!("ok");}
+                    if matches!(state,"loading"|"unavailable") {
+                        for key in ["temperature","feels_like","humidity","wind","code","description"] {weather.as_object_mut().unwrap().remove(key);}
+                        weather["daily"]=json!([]);
+                    } else {weather["temperature"]=json!(20.);weather["feels_like"]=json!(21.);}
+                    data.insert("weather.locations".into(),json!([weather]));
+                    let vm=SceneVm::new(&b).unwrap();let nodes=vm.widgets[0].nodes(&data,0.,0.).unwrap();
+                    let texts=nodes.iter().filter_map(|n|n["text"].as_str()).collect::<Vec<_>>().join("\n");
+                    assert!(texts.contains("上海"));
+                    for n in &nodes {
+                        if n["type"]=="line" {
+                            for point in n["points"].as_array().unwrap() {
+                                assert!(point[0].as_f64().unwrap()>=0. && point[0].as_f64().unwrap()<=w as f64);
+                                assert!(point[1].as_f64().unwrap()>=0. && point[1].as_f64().unwrap()<=h as f64);
+                            }
+                        } else {
+                            let (x,y,nw,nh)=(n["x"].as_f64().unwrap(),n["y"].as_f64().unwrap(),n["width"].as_f64().unwrap(),n["height"].as_f64().unwrap());
+                            assert!(x>=0. && y>=0. && nw>0. && nh>0. && x+nw<=w as f64+0.01 && y+nh<=h as f64+0.01,"{label}/{state}: {n}");
+                        }
+                    }
+                    let hero=nodes.iter().find(|n|n["type"]=="text"&&n["font_size"].as_f64().unwrap()>=50.).unwrap();
+                    if matches!(state,"ok"|"night"|"stale") {
+                        assert_eq!(hero["text"],json!("20°"));
+                        assert!(texts.contains("体感 21°")&&texts.contains("最高")&&texts.contains("最低"));
+                    } else {
+                        assert_eq!(hero["text"],json!("--"));
+                        assert!(!texts.contains("体感")&&!texts.contains("湿度")&&!texts.contains("最高"));
+                    }
+                    assert_eq!(texts.contains("更新延迟"),state=="stale");
+                    assert_eq!(nodes.iter().any(|n|n["type"]!="text"),show_icon);
+                    let rendered=renderer.render(&vm,&b,&data,0.,0.).unwrap();assert!(rendered.errors.is_empty());
+                    if let Some(dir)=&output {
+                        if show_icon {std::fs::write(dir.join(format!("{label}-{palette}-{state}.png")),png(&rendered.pixmap).unwrap()).unwrap();}
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn glass_fixture(variant: SizeVariant,width: f32,height: f32)->(Bundle,SceneVm,BTreeMap<String,Value>) {
     let (mut b,_,data)=fixture("clock.card",variant,width,height);
     b.scripts.insert("backdrop.lua".into(),r##"return {api_version=1,id="test.backdrop",name="测试背景",render=function(c)

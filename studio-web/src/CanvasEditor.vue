@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Konva from "konva";
-import { gridGuides, gridMetrics, moveGroup, normalize, snapBounds } from "./grid";
+import { footprintPx, gridGuides, gridMetrics, moveGroup, normalize, snapBounds } from "./grid";
 import {
   computed,
   onMounted,
@@ -11,6 +11,7 @@ import {
 } from "vue";
 const p = defineProps<{
   scene: any;
+  metadata: Record<string, any>;
   selected: string | null;
   selection: string[];
   image: string;
@@ -130,7 +131,12 @@ function draw() {
     boundBoxFunc: (old, b) => snapBounds(b, p.scene) || old,
   });
   layer.add(transformer);
-  if (!p.live) {
+  // A mixed selection still moves as a group, but only all-free selections resize.
+  const fixed=ids.some(id=>{
+    const c=p.scene.components.find((c:any)=>c.id===id);
+    return c && footprintPx(p.metadata[c.component],c.variant,p.scene)!==null;
+  });
+  if (!p.live && !fixed) {
     transformer.nodes(
       ids
         .map((id) => layer.findOne((n: Konva.Node) => n.id() === id))
@@ -168,7 +174,7 @@ onMounted(() => {
   draw();
 });
 watch(
-  () => [p.scene, p.selected, p.selection, p.live, p.themeKey],
+  () => [p.scene, p.metadata, p.selected, p.selection, p.live, p.themeKey],
   () => nextTick(draw),
   { deep: true },
 );

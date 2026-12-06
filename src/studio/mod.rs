@@ -9,6 +9,7 @@ pub mod display;
 pub mod engine;
 pub mod location;
 pub mod lua;
+mod footprints;
 pub mod lyrics;
 pub mod media_players;
 pub mod migrate;
