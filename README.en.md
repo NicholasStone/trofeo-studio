@@ -165,7 +165,7 @@ npm --prefix studio-app run build
 ```
 Output bundle: `studio-app/src-tauri/target/release/bundle/macos/Trofeo Studio.app`.
 
-> The bundle uses local ad-hoc signing only. No claim is made of Apple notarization, App Store distribution, or GitHub Releases binary downloads.
+> The bundle uses local ad-hoc signing only. No claim is made of Apple notarization or App Store distribution; GitHub Releases provides a prebuilt binary, also unnotarized, so the first launch must be allowed in System Settings.
 
 ### 7. Frontend Development
 
